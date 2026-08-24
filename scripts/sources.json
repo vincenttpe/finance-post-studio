@@ -130,6 +130,42 @@
         "locale": "en-US"
       },
       "note": "Intelligence Index 與價格。SPA，很可能只拿到殼——那會是乾淨的失敗，不是資料。"
+    },
+    "tsmc-monthly-revenue": {
+      "url": "https://investor.tsmc.com/english/monthly-revenue",
+      "network_profile": {
+        "profile_id": "us-fixed-01",
+        "region": "US",
+        "locale": "en-US"
+      },
+      "note": "月營收公告。導讀提到的 4,675.81 億元／年增 44.69% 之第一層來源。"
+    },
+    "tsmc-quarterly": {
+      "url": "https://investor.tsmc.com/english/quarterly-results",
+      "network_profile": {
+        "profile_id": "us-fixed-01",
+        "region": "US",
+        "locale": "en-US"
+      },
+      "note": "季報與法說會資料。資本支出區間、毛利稀釋幅度、匯率敏感度的第一層來源。"
+    },
+    "tsmc-press": {
+      "url": "https://pr.tsmc.com/english/news",
+      "network_profile": {
+        "profile_id": "us-fixed-01",
+        "region": "US",
+        "locale": "en-US"
+      },
+      "note": "公司新聞稿。查證亞利桑那追加投資這類事件用。"
+    },
+    "twse-monthly-revenue": {
+      "url": "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
+      "network_profile": {
+        "profile_id": "tw-fixed-01",
+        "region": "TW",
+        "locale": "zh-TW"
+      },
+      "note": "證交所上市公司每月營收 open API（JSON）。比公司頁面更適合機器讀，但現有擷取器沒有 json: 這一種——先抓到再決定要不要加。"
     }
   }
 }

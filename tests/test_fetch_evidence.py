@@ -370,6 +370,28 @@ class SourceProfileLoadingTest(unittest.TestCase):
     def test_unknown_profile_returns_none(self):
         self.assertIsNone(load_source_profile("no-such-profile"))
 
+    def test_first_party_subdomains_inherit_tier_one(self):
+        """investor./pr. 子網域要靠父網域登錄拿到第 1 層，不必逐一登錄。"""
+        registry = load_tier_registry()
+        for name in ("tsmc-monthly-revenue", "tsmc-quarterly", "tsmc-press", "twse-monthly-revenue"):
+            profile = load_source_profile(name)
+            self.assertIsNotNone(profile, name)
+            self.assertEqual(derive_tier(profile["url"], registry)[0], 1, name)
+
+    def test_new_profiles_ship_without_extract_rules(self):
+        """紀律：沒看過真實內容就不寫擷取規則，否則是製造假失敗。"""
+        for name in ("tsmc-monthly-revenue", "tsmc-quarterly", "tsmc-press",
+                     "twse-monthly-revenue", "menlo-llm-market", "aa-claude-opus-5"):
+            self.assertNotIn("extract", load_source_profile(name), name)
+
+    def test_every_non_example_profile_has_url_and_network_profile(self):
+        for name in list_source_profiles():
+            profile = load_source_profile(name)
+            if profile.get("example"):
+                continue
+            self.assertTrue(profile.get("url", "").startswith("https://"), name)
+            self.assertIn("region", profile.get("network_profile", {}), name)
+
 
 class EvidenceRoundTripTest(unittest.TestCase):
     """--verify 必須能回驗每一種擷取器留下的證據。
