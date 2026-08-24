@@ -18,8 +18,8 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ## 載入順序（MUST）
 
-1. 讀 `~/.claude/skills/ai-post-studio/references/reference-posts.md` — **register A 的 4 篇真實貼文，語感的最終事實來源（MUST，非選讀）**
-2. 讀 `references/tone-of-voice.md` — 雙 register 語氣規則（規則層的單一事實來源；與第 1 條真實語料衝突時，以真實語料為準）
+1. 讀 `references/voice-profile.md` — **語氣契約：真實貼文歸納、結構骨架、反例、生成前自檢（MUST，非選讀）**
+2. 讀 `references/tone-of-voice.md` — 雙 register 語氣規則（規則層；與第 1 條衝突時，以第 1 條為準）
 3. 讀 `references/post-formats.md` — 三平台格式規則 ＋ 金融內容護欄
 4. 讀 `references/source-critique.md` — **敘事拆解與來源分級護欄（撰寫前必過，不被表面訊息左右）**
 5. 讀 `references/principle-library.md` — 四本經典的判斷原則（Taleb／Schwed／Kay／Rosling；滲進視角，不掉書袋）

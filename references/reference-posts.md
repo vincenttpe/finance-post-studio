@@ -1,8 +1,10 @@
 # Reference Posts — 金融市場範本
 
 > 生成時對照這些「感覺」，而非抄內容。
-> **register A 的聲音以 `ai-post-studio/references/reference-posts.md` 的 4 篇真實貼文為最終事實來源**（同一個人的語氣）；本檔的 A 範例只是金融題材落地示意。
-> 下面標「⚠ 初始種子」者為 skill 建立時的鷹架，**待使用者貼出真實金融貼文後，用真品替換並校準 `tone-of-voice.md`**。
+> **語氣的最終事實來源是 `voice-profile.md`**（真實貼文歸納）；本檔的範例只是金融題材落地示意。
+> 下面標「⚠ 初始種子」者為 skill 建立時的鷹架：
+> **⚠ 語氣不準，僅供金融題材落地示意，不可作為語氣基準；語氣以 `voice-profile.md` 為準。**
+> 待使用者貼出真實金融貼文後，用真品替換並校準 `tone-of-voice.md`。
 
 ---
 
