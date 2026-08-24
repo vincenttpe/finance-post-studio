@@ -1,0 +1,48 @@
+{
+  "_comment": "台灣供應鏈映射 taxonomy（週報七欄判讀的 enum 事實來源）。第一階段只涵蓋半導體與 AI 伺服器兩條鏈；新增鏈段改這裡即可，validate_intel.py 會自動吃到。",
+  "industries": {
+    "semiconductor": {
+      "label": "半導體",
+      "segments": [
+        "IC 設計",
+        "晶圓代工",
+        "記憶體",
+        "封裝測試",
+        "半導體設備",
+        "半導體材料"
+      ]
+    },
+    "ai_server": {
+      "label": "AI 伺服器",
+      "segments": [
+        "AI 晶片與模組",
+        "伺服器 ODM",
+        "散熱",
+        "電源",
+        "載板與 PCB",
+        "網通與交換器",
+        "機櫃與整機整合"
+      ]
+    }
+  },
+  "event_types": [
+    "policy_tariff",
+    "tech_breakthrough",
+    "capex",
+    "ma_partnership",
+    "capacity_shift",
+    "geopolitics",
+    "market_move"
+  ],
+  "regions": ["US", "CN", "TW", "JP", "KR", "EU", "ASEAN", "MX", "IN", "other"],
+  "impact_directions": [
+    "利多",
+    "利空",
+    "替代",
+    "延遲",
+    "轉單",
+    "合作機會",
+    "估值重估",
+    "中性觀察"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "_comment": "fetch_trends.py 的來源設定。新增 feed/subreddit 改這裡即可，不必動程式。找不到本檔時 fetch_trends.py 會 fallback 到內建預設。",
+  "news_feeds": {
+    "CNBC-Top": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+    "CNBC-Markets": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+    "CNBC-Finance": "https://www.cnbc.com/id/10000664/device/rss/rss.html",
+    "NYT-Business": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+    "MarketWatch": "http://feeds.marketwatch.com/marketwatch/topstories/",
+    "Fed-Press": "https://www.federalreserve.gov/feeds/press_monetary.xml"
+  },
+  "query_presets": {
+    "taiwan-supply-chain": ["Taiwan", "TSMC", "supply chain", "semiconductor", "chip", "server", "foundry", "Nvidia", "data center", "HBM", "CoWoS", "ODM"]
+  },
+  "subreddits": [
+    "stocks",
+    "investing",
+    "StockMarket",
+    "wallstreetbets",
+    "economics",
+    "finance",
+    "Bogleheads"
+  ]
+}
