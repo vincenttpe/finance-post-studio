@@ -1,5 +1,5 @@
 {
-  "_comment": "fetch_trends.py 的來源設定。新增 feed/subreddit 改這裡即可，不必動程式。找不到本檔時 fetch_trends.py 會 fallback 到內建預設。",
+  "_comment": "fetch_trends.py 與 fetch_evidence.py 共用的來源登錄。news_feeds/query_presets/subreddits 供選題；source_tiers 供層級推導；source_profiles 供欄位級擷取與固定抓取條件。新增來源改這裡即可，不必動程式；找不到本檔時兩支腳本都會 fallback 到內建預設。",
   "news_feeds": {
     "CNBC-Top": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
     "CNBC-Markets": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
@@ -65,5 +65,40 @@
     "stratechery.com": 3,
     "reddit.com": 3,
     "news.ycombinator.com": 3
+  },
+  "source_profiles_comment": "每個重要頁面的固定抓取條件與欄位擷取設定。network_profile 決定 context_key（region/locale/user_agent/authenticated 任一不同即 CONTEXT_CHANGED，不可跨條件比值）；extract 的擷取器優先序為 jsonld > meta > regex > near，刻意不支援 CSS selector（見 SKILL.md）；compare_key 是「同一筆資料」的判定鍵，不可用標題或自然語言名稱。",
+  "source_profiles": {
+    "fed-press": {
+      "url": "https://www.federalreserve.gov/feeds/press_monetary.xml",
+      "network_profile": {
+        "profile_id": "us-fixed-01",
+        "region": "US",
+        "locale": "en-US"
+      },
+      "extract": {
+        "latest_title": "regex:<title>([^<]+)</title>",
+        "updated_at": "regex:<lastBuildDate>([^<]+)</lastBuildDate>"
+      },
+      "compare_key": [
+        "latest_title"
+      ]
+    },
+    "example-vendor": {
+      "url": "https://vendor.example.com/products/ABC-123",
+      "network_profile": {
+        "profile_id": "tw-fixed-01",
+        "region": "TW",
+        "locale": "zh-TW"
+      },
+      "extract": {
+        "part_number": "jsonld:sku",
+        "revision": "meta:document-revision",
+        "status": "near:Product lifecycle"
+      },
+      "compare_key": [
+        "part_number",
+        "revision"
+      ]
+    }
   }
 }

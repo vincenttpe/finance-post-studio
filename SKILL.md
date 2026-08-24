@@ -60,6 +60,10 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
      python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py <URL> \
        --field share_anthropic=40 --quote "share_anthropic=40% of enterprise LLM API spend"
      ```
+     同一個數字有兩個來源時，用 `compare_evidence.py a.json b.json` 判定，**不要自己比**：
+     它會先擋掉抓取失敗與脈絡不同（不同地區／語言／登入狀態的值不可相比），
+     `CONFIRMED` 才算交叉驗證通過，`MISMATCH`／`NEEDS_REVIEW` 一律轉人工，不自行選邊。
+
      `status` 不是 `OK`（EGRESS_BLOCKED／HTTP_FORBIDDEN／LOGIN_REDIRECT／CHALLENGE_PAGE／TOO_SHORT）
      一律視為**擷取失敗，不是資料變更**——該數字當作沒查到，改定性描述或請使用者提供，
      **不得因為抓不到就退回用搜尋摘要寫死數字**。

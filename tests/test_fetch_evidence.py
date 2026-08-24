@@ -13,6 +13,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
     Fetched,
+    apply_extractors,
+    build_context_key,
+    fields_digest,
+    normalize_value,
     build_record,
     classify_failure,
     cross_check_intel,
@@ -163,6 +167,128 @@ class CrossCheckTest(unittest.TestCase):
     def test_matching_item_passes(self):
         records = [{"url": "https://a/b", "status": "OK", "source_tier": 2}]
         self.assertEqual(cross_check_intel([{"source_url": "https://a/b", "source_tier": 2}], records), [])
+
+
+_RICH = (
+    b"<html><head>"
+    b"<meta name='document-revision' content='Rev. 1.4'>"
+    b"<script type=\"application/ld+json\">{\"@type\":\"Product\",\"sku\":\"ABC-123\"}</script>"
+    b"</head><body><p>Product lifecycle: Active</p>"
+    b"<p>\xe5\xbb\xba\xe8\xad\xb0\xe5\x94\xae\xe5\x83\xb9\xef\xbc\x9aNT$16,800</p>"
+    + b"<p>filler</p>" * 60 + b"</body></html>"
+)
+
+
+class NormalizeValueTest(unittest.TestCase):
+    def test_currency_and_thousands_separator_collapse(self):
+        self.assertEqual(normalize_value("NT$16,800"), "16800")
+        self.assertEqual(normalize_value("建議售價：NT$ 16,800 元"), "16800")
+
+    def test_fullwidth_digits_fold(self):
+        self.assertEqual(normalize_value("１６，８００"), "16800")
+
+    def test_multi_segment_numbers_are_left_alone(self):
+        self.assertEqual(normalize_value("2026-08-24"), "2026-08-24")
+
+    def test_plain_text_only_collapses_whitespace(self):
+        self.assertEqual(normalize_value("  Active \n"), "Active")
+
+    def test_negative_sign_survives(self):
+        """貪婪前綴會把負號當符號吃掉，-1,250.75 靜靜變成正數。"""
+        self.assertEqual(normalize_value("-1,250.75"), "-1250.75")
+        self.assertEqual(normalize_value("$-500"), "-500")
+
+    def test_identifiers_are_never_turned_into_numbers(self):
+        for identifier in ("ABC-123", "Rev. 1.4", "ABC_9", "Q3-2026"):
+            self.assertEqual(normalize_value(identifier), identifier)
+
+
+class ExtractorTest(unittest.TestCase):
+    def test_jsonld_meta_regex_and_near(self):
+        fields, findings = apply_extractors(_RICH, "text/html", {
+            "part_number": "jsonld:sku",
+            "revision": "meta:document-revision",
+            "price_twd": "regex:NT\\$([\\d,]+)",
+            "status": "near:Product lifecycle",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["part_number"]["value_raw"], "ABC-123")
+        self.assertEqual(fields["revision"]["value_raw"], "Rev. 1.4")
+        self.assertEqual(fields["price_twd"]["value_normalized"], "16800")
+        self.assertIn("Product lifecycle", fields["status"]["evidence"])
+
+    def test_missing_field_is_fatal_not_guessed(self):
+        fields, findings = apply_extractors(_RICH, "text/html", {"stock": "meta:inventory"})
+        self.assertEqual(fields, {})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_unknown_extractor_kind_rejected(self):
+        _, findings = apply_extractors(_RICH, "text/html", {"x": "css:.price"})
+        self.assertEqual([f.code for f in findings], ["BAD_EXTRACTOR"])
+
+    def test_malformed_spec_rejected(self):
+        _, findings = apply_extractors(_RICH, "text/html", {"x": "nocolon"})
+        self.assertEqual([f.code for f in findings], ["BAD_EXTRACTOR"])
+
+
+class FieldDigestTest(unittest.TestCase):
+    def test_digest_ignores_raw_formatting_differences(self):
+        a = {"price": {"value_raw": "NT$16,800", "value_normalized": "16800"}}
+        b = {"price": {"value_raw": "16800 元", "value_normalized": "16800"}}
+        self.assertEqual(fields_digest(a), fields_digest(b))
+
+    def test_digest_changes_when_value_changes(self):
+        a = {"price": {"value_normalized": "16800"}}
+        b = {"price": {"value_normalized": "17200"}}
+        self.assertNotEqual(fields_digest(a), fields_digest(b))
+
+    def test_page_noise_does_not_move_field_digest(self):
+        """整頁雜湊會變、欄位雜湊不該變——這是換掉 content_sha256 當變更訊號的理由。"""
+        noisy = _RICH + b"<!-- ad-slot-9f3a timestamp=1756000000 -->"
+        spec = {"part_number": "jsonld:sku", "revision": "meta:document-revision"}
+        first, _ = apply_extractors(_RICH, "text/html", spec)
+        second, _ = apply_extractors(noisy, "text/html", spec)
+        self.assertNotEqual(hashlib.sha256(_RICH).hexdigest(), hashlib.sha256(noisy).hexdigest())
+        self.assertEqual(fields_digest(first), fields_digest(second))
+
+
+class ContextKeyTest(unittest.TestCase):
+    def test_locale_change_changes_context(self):
+        tw = build_context_key({"region": "TW", "locale": "zh-TW", "user_agent": "x", "authenticated": False})
+        us = build_context_key({"region": "US", "locale": "en-US", "user_agent": "x", "authenticated": False})
+        self.assertNotEqual(tw, us)
+
+    def test_profile_id_alone_does_not_change_context(self):
+        """context_key 只看真正影響內容的四項，換個標籤不算換脈絡。"""
+        base = {"region": "TW", "locale": "zh-TW", "user_agent": "x", "authenticated": False}
+        self.assertEqual(build_context_key(base), build_context_key({**base, "profile_id": "renamed"}))
+
+
+class ExtractIntegrationTest(unittest.TestCase):
+    def test_record_carries_field_digest_and_context(self):
+        record, findings = build_record(
+            Fetched("https://vendor.example.com/p/ABC-123", "https://vendor.example.com/p/ABC-123",
+                    200, _RICH, "text/html"),
+            source_id="official_vendor", registry={"vendor.example.com": 1},
+            profile={"profile_id": "tw-fixed-01", "region": "TW", "locale": "zh-TW"},
+            extract={"part_number": "jsonld:sku", "revision": "meta:document-revision"},
+            compare_key=["part_number"],
+        )
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual(record["source_tier"], 1)
+        self.assertEqual(record["fields"]["part_number"]["value_normalized"], "ABC-123")
+        self.assertIn("fields_sha256", record)
+        self.assertEqual(record["network_profile"]["region"], "TW")
+        self.assertFalse(any(f.severity == "FATAL" for f in findings))
+
+    def test_missing_compare_key_blocks_the_record(self):
+        record, findings = build_record(
+            Fetched("https://vendor.example.com/p", "https://vendor.example.com/p", 200, _RICH, "text/html"),
+            source_id="official_vendor", registry={"vendor.example.com": 1},
+            extract={"revision": "meta:document-revision"}, compare_key=["part_number"],
+        )
+        self.assertEqual(record["status"], "UNVERIFIED")
+        self.assertTrue(any(f.code == "MISSING_COMPARE_KEY" for f in findings))
 
 
 if __name__ == "__main__":

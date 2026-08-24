@@ -220,19 +220,178 @@ def verify_quote(body: bytes, quote: str, content_type: str = "") -> bool:
     return bool(needle) and needle in _text_of(body, content_type)
 
 
+# --------------------------------------------------------------------------
+# 抓取條件（network profile）與欄位級擷取
+# --------------------------------------------------------------------------
+
+# 固定抓取條件的預設值。region/locale/user_agent/authenticated 任一不同，
+# 取回的就可能是不同版本的頁面（地區定價、語言、A/B、登入狀態），
+# 因此這四項構成 context_key，跨 key 的值一律不可直接相比。
+DEFAULT_PROFILE: dict = {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": USER_AGENT,
+    "authenticated": False,
+}
+_CONTEXT_FIELDS = ("region", "locale", "user_agent", "authenticated")
+
+_JSONLD_BLOCK = re.compile(
+    r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.I | re.S
+)
+_META_TAG = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTR = re.compile(r"(\w[\w:-]*)\s*=\s*[\"']([^\"']*)[\"']")
+# 全形數字與標點收斂，避免「１６，８００」與「16,800」被判為不同值。
+_FULLWIDTH = str.maketrans("０１２３４５６７８９．，％－＄", "0123456789.,%-$")
+# 只在「符號／中文前綴＋幣別＋一個數字＋單位」時才抽數字。刻意不吃字母前綴：
+# ABC-123 這種料號若被當成 -123，正規化本身就製造了不可追溯的失真。
+_PURE_NUMBER = re.compile(
+    # 前綴用非貪婪：貪婪會把負號當成前綴符號吃掉，-1,250.75 靜靜變成 1250.75。
+    r"^[^\dA-Za-z]*?(?:NT|US|HK|RMB|TWD|USD)?\s*[$¥€£]?\s*"
+    r"([-+]?\d[\d,]*(?:\.\d+)?)"
+    r"\s*(?:元|塊|dollars?)?[^\dA-Za-z]*$"
+)
+
+
+def normalize_value(raw: str) -> str:
+    """欄位正規化：空白收斂、全形轉半形、純數值去千分位。
+
+    只在整個字串是「符號／中文前綴＋幣別＋一個數字＋單位」時才抽數字
+    （NT$16,800 → 16800）。ABC-123（料號）、Rev. 1.4（版次）、2026-08-24（日期）
+    一律原樣保留——正規化不該製造 value_raw 回不去的失真。
+    """
+    text = _WS.sub(" ", raw).strip().translate(_FULLWIDTH)
+    matched = _PURE_NUMBER.fullmatch(text)
+    return matched.group(1).replace(",", "") if matched else text
+
+
+def _search_jsonld(node: object, key: str) -> str | None:
+    """在 JSON-LD 結構中遞迴找 key，回傳第一個純量值。"""
+    if isinstance(node, dict):
+        for name, value in node.items():
+            if name == key and isinstance(value, (str, int, float)):
+                return str(value)
+            found = _search_jsonld(value, key)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _search_jsonld(item, key)
+            if found is not None:
+                return found
+    return None
+
+
+def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[str, str] | None:
+    """依擷取器種類抽出 (原始值, 證據片段)；抽不到回傳 None。"""
+    html = body.decode("utf-8", errors="replace")
+    text = _text_of(body, content_type)
+    if kind == "jsonld":
+        for block in _JSONLD_BLOCK.findall(html):
+            try:
+                data = json.loads(block.strip())
+            except json.JSONDecodeError:
+                continue
+            found = _search_jsonld(data, arg)
+            if found is not None:
+                return found, f"application/ld+json: {arg}={found}"
+        return None
+    if kind == "meta":
+        for tag in _META_TAG.findall(html):
+            attrs = {k.lower(): v for k, v in _ATTR.findall(tag)}
+            names = {attrs.get("name", ""), attrs.get("property", ""), attrs.get("itemprop", "")}
+            if arg in names and "content" in attrs:
+                return attrs["content"], tag.strip()
+        return None
+    if kind == "regex":
+        matched = re.search(arg, html, re.S)
+        if matched:
+            value = matched.group(1) if matched.groups() else matched.group(0)
+            return value, matched.group(0)[:200]
+        return None
+    if kind == "near":
+        idx = text.find(arg)
+        if idx < 0:
+            return None
+        snippet = text[max(0, idx - 80): idx + 160].strip()
+        return snippet, snippet
+    return None
+
+
+def apply_extractors(
+    body: bytes, content_type: str, spec: dict[str, str]
+) -> tuple[dict[str, dict], list[Finding]]:
+    """依 extract 設定抽出欄位。抽不到即 FATAL——寧可缺值，不可讓模型補。"""
+    fields: dict[str, dict] = {}
+    findings: list[Finding] = []
+    for name, rule in spec.items():
+        kind, _, arg = str(rule).partition(":")
+        if not arg:
+            findings.append(Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的設定 {rule!r} 須為 kind:arg"))
+            continue
+        if kind not in ("jsonld", "meta", "regex", "near"):
+            findings.append(
+                Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的擷取器 {kind!r} 不支援（可用 jsonld/meta/regex/near）")
+            )
+            continue
+        result = _extract_one(kind, arg, body, content_type)
+        if result is None:
+            findings.append(Finding("FATAL", "FIELD_NOT_FOUND", f"欄位 {name} 以 {rule!r} 抽不到值"))
+            continue
+        raw, evidence = result
+        fields[name] = {
+            "value_raw": raw,
+            "value_normalized": normalize_value(raw),
+            "evidence": evidence,
+            "extractor": rule,
+        }
+    return fields, findings
+
+
+def _normalized_of(value: object) -> str:
+    """欄位可能是純字串（手動給值）或擷取器產出的結構，統一取正規化值。"""
+    if isinstance(value, dict):
+        return str(value.get("value_normalized", ""))
+    return normalize_value(str(value))
+
+
+def fields_digest(fields: dict) -> str:
+    """欄位級 canonical hash——變更訊號取這個，不取整頁位元組雜湊。
+
+    整頁雜湊會被廣告、時間戳與追蹤碼推著變，對「關鍵資訊有沒有改」是雜訊。
+    """
+    canonical = {name: _normalized_of(value) for name, value in fields.items()}
+    payload = json.dumps(canonical, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_context_key(profile: dict) -> str:
+    """由抓取條件算出 context_key；四項任一不同即視為不同脈絡。"""
+    payload = json.dumps(
+        {key: profile.get(key, DEFAULT_PROFILE[key]) for key in _CONTEXT_FIELDS},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 def build_record(
     fetched: Fetched,
     *,
     source_id: str,
     registry: dict[str, int],
-    fields: dict[str, str] | None = None,
+    fields: dict | None = None,
     quotes: dict[str, str] | None = None,
     retrieved_at: str | None = None,
+    profile: dict | None = None,
+    extract: dict[str, str] | None = None,
+    compare_key: list[str] | None = None,
 ) -> tuple[dict, list[Finding]]:
     """組出證據紀錄。擷取失敗時回傳只有失敗資訊的紀錄（不含 fields/evidence）。"""
     findings = list(fetched.findings)
     tier, reason = derive_tier(fetched.final_url or fetched.url, registry)
     stamp = retrieved_at or datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    resolved_profile = {**DEFAULT_PROFILE, **(profile or {})}
     record = {
         "source": source_id,
         "retrieved_at": stamp,
@@ -241,6 +400,8 @@ def build_record(
         "http_status": fetched.status,
         "source_tier": tier,
         "tier_reason": reason,
+        "network_profile": resolved_profile,
+        "context_key": build_context_key(resolved_profile),
         "content_sha256": hashlib.sha256(fetched.body).hexdigest(),
         "byte_len": len(fetched.body),
     }
@@ -250,6 +411,12 @@ def build_record(
         return record, findings
 
     record["status"] = "OK"
+    resolved_fields: dict = dict(fields or {})
+    if extract:
+        extracted, extract_findings = apply_extractors(fetched.body, fetched.content_type, extract)
+        findings.extend(extract_findings)
+        resolved_fields.update(extracted)
+
     evidence: list[dict] = []
     for name, quote in (quotes or {}).items():
         if verify_quote(fetched.body, quote, fetched.content_type):
@@ -258,12 +425,26 @@ def build_record(
             findings.append(
                 Finding("FATAL", "QUOTE_NOT_FOUND", f"欄位 {name} 的引文未出現在擷取內容中：{quote!r}")
             )
-    if findings and any(f.severity == "FATAL" for f in findings):
+    for name, value in resolved_fields.items():
+        if isinstance(value, dict) and value.get("evidence"):
+            evidence.append({"field": name, "quote": value["evidence"], "extractor": value.get("extractor", "")})
+
+    missing_keys = [k for k in (compare_key or []) if k not in resolved_fields]
+    if missing_keys:
+        findings.append(
+            Finding("FATAL", "MISSING_COMPARE_KEY",
+                    f"compare_key 欄位缺值：{missing_keys}——沒有判定鍵就無從確認是同一筆資料")
+        )
+
+    if any(f.severity == "FATAL" for f in findings):
         record["status"] = "UNVERIFIED"
         return record, findings
 
-    record["fields"] = dict(fields or {})
+    record["fields"] = resolved_fields
     record["evidence"] = evidence
+    record["compare_key"] = list(compare_key or [])
+    # 變更訊號取欄位級 canonical hash，不取整頁位元組雜湊（後者被頁面雜訊主導）。
+    record["fields_sha256"] = fields_digest(resolved_fields)
     if tier >= 3 and record["fields"]:
         findings.append(
             Finding("WARN", "TIER3_FIELDS",
