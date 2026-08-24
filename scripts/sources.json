@@ -36,17 +36,42 @@
   "source_tiers_comment": "fetch_evidence.py 的來源層級登錄表（對應 references/source-critique.md 三層分級）。1=原始數據與公共機構、2=有方法論的研究報告、3=一般媒體與社群。未登錄網域一律推導為第 3 層（最不利假設），要升級請在此明確登錄。",
   "source_tiers": {
     "anthropic.com": 1,
+    "bea.gov": 1,
     "bis.org": 1,
     "bls.gov": 1,
+    "boj.or.jp": 1,
+    "bok.or.kr": 1,
+    "cbc.gov.tw": 1,
+    "census.gov": 1,
+    "cninfo.com.cn": 1,
+    "dart.fss.or.kr": 1,
     "dgbas.gov.tw": 1,
     "docs.anthropic.com": 1,
+    "e-stat.go.jp": 1,
+    "ec.europa.eu": 1,
+    "ecb.europa.eu": 1,
+    "edinet-fsa.go.jp": 1,
+    "esma.europa.eu": 1,
+    "eur-lex.europa.eu": 1,
     "federalreserve.gov": 1,
+    "imf.org": 1,
+    "jpx.co.jp": 1,
+    "kostat.go.kr": 1,
+    "krx.co.kr": 1,
     "moea.gov.tw": 1,
     "mops.twse.com.tw": 1,
     "nvidia.com": 1,
+    "oecd.org": 1,
     "openai.com": 1,
+    "pbc.gov.cn": 1,
     "platform.claude.com": 1,
+    "release.tdnet.info": 1,
     "sec.gov": 1,
+    "sse.com.cn": 1,
+    "stats.gov.cn": 1,
+    "szse.cn": 1,
+    "tpex.org.tw": 1,
+    "treasury.gov": 1,
     "tsmc.com": 1,
     "twse.com.tw": 1,
     "artificialanalysis.ai": 2,
@@ -166,6 +191,125 @@
         "locale": "zh-TW"
       },
       "note": "證交所上市公司每月營收 open API（JSON）。比公司頁面更適合機器讀，但現有擷取器沒有 json: 這一種——先抓到再決定要不要加。"
+    },
+    "tpex-monthly-revenue": {
+      "url": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O",
+      "network_profile": {
+        "profile_id": "tw-fixed-01",
+        "region": "TW",
+        "locale": "zh-TW"
+      },
+      "note": "櫃買中心上櫃公司每月營收 open API。與 twse-monthly-revenue 成對，兩支合起來涵蓋上市櫃全體，不必為個別公司開 profile。"
     }
+  },
+  "companies_comment": "台灣上市櫃公司登錄表。代號是「同一筆資料」的判定鍵（公司名稱會改、代號不會），segments 對應 taiwan_supply_chain.json 的鏈段 enum，供週報 taiwan_segments 直接取用。查營收不必為每家開 profile——證交所／櫃買的公開資料一支涵蓋全部上市櫃公司，用 json 擷取器依代號選列即可。segment_note 記錄掛不上現有 enum 的部分，不得為了塞得下而偷改 taxonomy（那是 validate_intel 的硬規則）。",
+  "companies": {
+    "2330": {
+      "name": "台積電",
+      "name_en": "TSMC",
+      "market": "TWSE",
+      "segments": [
+        "晶圓代工"
+      ]
+    },
+    "2303": {
+      "name": "聯電",
+      "name_en": "UMC",
+      "market": "TWSE",
+      "segments": [
+        "晶圓代工"
+      ]
+    },
+    "2454": {
+      "name": "聯發科",
+      "name_en": "MediaTek",
+      "market": "TWSE",
+      "segments": [
+        "IC 設計"
+      ]
+    },
+    "3034": {
+      "name": "聯詠",
+      "name_en": "Novatek",
+      "market": "TWSE",
+      "segments": [
+        "IC 設計"
+      ]
+    },
+    "2379": {
+      "name": "瑞昱",
+      "name_en": "Realtek",
+      "market": "TWSE",
+      "segments": [
+        "IC 設計"
+      ]
+    },
+    "3711": {
+      "name": "日月光投控",
+      "name_en": "ASE Technology Holding",
+      "market": "TWSE",
+      "segments": [
+        "封裝測試"
+      ]
+    },
+    "2308": {
+      "name": "台達電",
+      "name_en": "Delta Electronics",
+      "market": "TWSE",
+      "segments": [
+        "電源",
+        "散熱"
+      ]
+    },
+    "2357": {
+      "name": "華碩",
+      "name_en": "ASUS",
+      "market": "TWSE",
+      "segments": [
+        "伺服器 ODM"
+      ],
+      "segment_note": "伺服器 ODM 僅涵蓋 AI 伺服器線；消費 PC 與主機板本業在現有 taxonomy 無對應鏈段。"
+    },
+    "2377": {
+      "name": "微星",
+      "name_en": "MSI",
+      "market": "TWSE",
+      "segments": [
+        "伺服器 ODM"
+      ],
+      "segment_note": "同華碩：AI 伺服器線可掛，顯卡與主機板本業無對應鏈段。"
+    },
+    "2376": {
+      "name": "技嘉",
+      "name_en": "Gigabyte",
+      "market": "TWSE",
+      "segments": [
+        "伺服器 ODM"
+      ],
+      "segment_note": "同華碩：AI 伺服器線可掛，顯卡與主機板本業無對應鏈段。"
+    },
+    "2353": {
+      "name": "宏碁",
+      "name_en": "Acer",
+      "market": "TWSE",
+      "segments": [],
+      "segment_note": "現有 taxonomy 無對應鏈段：本業為 PC 品牌與通路，AI 伺服器線相對小。刻意留空而非硬塞伺服器 ODM——掛錯鏈段會讓週報的鏈段統計失真。"
+    }
+  },
+  "source_tier_suffixes_comment": "政府／官方網域字尾。這些字尾的註冊資格受限於公務機關，屬可驗證的客觀性質，因此未逐一登錄的官方網域也能推導為第一層，不必窮舉各國每一個部會。比對順序是先查 source_tiers 的精確網域（可用來個別降級），再查字尾，最後才是預設第三層。重要：第一層指的是「原始出處」，不等於「內容為真」——某國統計局的發布是那國發布的一手資料，它是否被高估或有政治誘因，屬 source-critique 的專家觀點背景查核，兩件事不可混談。",
+  "source_tier_suffixes": {
+    ".gov": 1,
+    ".mil": 1,
+    ".go.jp": 1,
+    ".or.jp": 1,
+    ".gov.cn": 1,
+    ".go.kr": 1,
+    ".or.kr": 1,
+    ".europa.eu": 1,
+    ".gov.tw": 1,
+    ".gov.hk": 1,
+    ".gov.sg": 1,
+    ".gov.uk": 1,
+    ".gov.au": 1
   }
 }

@@ -15,7 +15,9 @@ from fetch_evidence import (  # noqa: E402
     Fetched,
     apply_extractors,
     list_source_profiles,
+    load_companies,
     load_source_profile,
+    load_tier_suffixes,
     looks_like_js_shell,
     build_context_key,
     fields_digest,
@@ -557,6 +559,105 @@ class UnverifiedButFetchedTest(unittest.TestCase):
             quotes={"share": "Anthropic holds 40% of enterprise LLM API spend."},
         )
         self.assertNotIn("NO_FIELDS_VERIFIED", [f.code for f in findings])
+
+
+class JsonExtractorTest(unittest.TestCase):
+    """公開資料 API 一支涵蓋全體上市公司，靠選列取出某一家。"""
+
+    _API = ('[{"公司代號":"2330","公司名稱":"台積電","當月營收":"467580548"},'
+            '{"公司代號":"2454","公司名稱":"聯發科","當月營收":"61234567"}]').encode()
+
+    def test_select_row_by_key(self):
+        fields, findings = apply_extractors(self._API, "application/json", {
+            "revenue": "json:[公司代號=2330].當月營收",
+            "name": "json:[公司代號=2454].公司名稱",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["revenue"]["value_raw"], "467580548")
+        self.assertEqual(fields["name"]["value_raw"], "聯發科")
+
+    def test_absent_code_is_reported_not_guessed(self):
+        _, findings = apply_extractors(self._API, "application/json",
+                                       {"x": "json:[公司代號=9999].當月營收"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_nested_dict_path(self):
+        body = b'{"result":{"data":{"value":"42"}}}'
+        fields, _ = apply_extractors(body, "application/json", {"v": "json:result.data.value"})
+        self.assertEqual(fields["v"]["value_normalized"], "42")
+
+    def test_malformed_json_does_not_raise(self):
+        _, findings = apply_extractors(b"{not json", "application/json", {"x": "json:a"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_json_evidence_round_trips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _ = build_record(
+                Fetched("https://openapi.twse.com.tw/v1/x", "https://openapi.twse.com.tw/v1/x",
+                        200, self._API, "application/json"),
+                source_id="twse", registry=load_tier_registry(),
+                extract={"revenue": "json:[公司代號=2330].當月營收"},
+            )
+            self.assertEqual(record["source_tier"], 1)
+            path, _ = save_record(record, self._API, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            self.assertEqual(verify_record(path), [])
+
+
+class GovernmentSuffixTierTest(unittest.TestCase):
+    """各國官方揭露系統：逐一登錄不可能窮舉，字尾規則補上其餘。"""
+
+    def test_registered_disclosure_systems_are_tier_one(self):
+        registry, suffixes = load_tier_registry(), load_tier_suffixes()
+        for url in ("https://www.sec.gov/edgar",
+                    "https://disclosure2.edinet-fsa.go.jp/",
+                    "https://www.cninfo.com.cn/",
+                    "https://dart.fss.or.kr/",
+                    "https://www.ecb.europa.eu/",
+                    "https://www.tpex.org.tw/"):
+            self.assertEqual(derive_tier(url, registry, suffixes)[0], 1, url)
+
+    def test_unlisted_government_domain_still_derives_tier_one(self):
+        registry, suffixes = load_tier_registry(), load_tier_suffixes()
+        tier, why = derive_tier("https://www.mof.go.jp/x", registry, suffixes)
+        self.assertEqual(tier, 1)
+        self.assertIn("字尾", why)
+
+    def test_explicit_registration_beats_suffix(self):
+        """保留個別降級的能力：某個 .gov 子網域若只是公關頁，可單獨降級。"""
+        tier, why = derive_tier("https://pr.example.gov/x", {"example.gov": 3}, {".gov": 1})
+        self.assertEqual(tier, 3)
+        self.assertIn("登錄為第 3 層", why)
+
+    def test_suffix_must_be_anchored_at_the_end(self):
+        """.gov 不得匹配 evil-gov.com 這類冒充網域。"""
+        self.assertEqual(derive_tier("https://evil-gov.com/x", {}, {".gov": 1})[0], DEFAULT_TIER)
+        self.assertEqual(derive_tier("https://gov.attacker.net/x", {}, {".gov": 1})[0], DEFAULT_TIER)
+
+    def test_longest_suffix_wins(self):
+        self.assertEqual(derive_tier("https://a.gov.uk/x", {}, {".gov": 3, ".gov.uk": 1})[0], 1)
+
+
+class CompanyRegistryTest(unittest.TestCase):
+    def test_requested_companies_are_registered(self):
+        companies = load_companies()
+        for code in ("2330", "2303", "2454", "3034", "2379", "3711",
+                     "2308", "2357", "2377", "2376", "2353"):
+            self.assertIn(code, companies, code)
+
+    def test_segments_come_from_the_taxonomy_enum(self):
+        """鏈段必須是 taxonomy 的合法值，否則週報的 taiwan_segments 會被 validate_intel 擋。"""
+        from validate_intel import load_taxonomy
+        allowed = load_taxonomy()["all_segments"]
+        for code, info in load_companies().items():
+            for segment in info.get("segments", []):
+                self.assertIn(segment, allowed, f"{code} {segment}")
+
+    def test_unmappable_company_is_left_empty_with_a_note(self):
+        """宏碁本業無對應鏈段——留空並記註記，不硬塞一個看起來合理的。"""
+        acer = load_companies()["2353"]
+        self.assertEqual(acer["segments"], [])
+        self.assertTrue(acer.get("segment_note"))
 
 
 if __name__ == "__main__":

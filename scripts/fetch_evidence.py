@@ -59,6 +59,10 @@ SEVERITY_ORDER = {"FATAL": 0, "WARN": 1, "INFO": 2}
 DEFAULT_TIER = 3
 
 # 登錄表 fallback。正式定義在 sources.json 的 source_tiers；此處確保腳本永遠跑得起來。
+# 政府／官方網域字尾 fallback。正式定義在 sources.json 的 source_tier_suffixes。
+_FALLBACK_SUFFIXES: dict[str, int] = {
+    ".gov": 1, ".go.jp": 1, ".gov.cn": 1, ".go.kr": 1, ".europa.eu": 1, ".gov.tw": 1,
+}
 _FALLBACK_TIERS: dict[str, int] = {
     "federalreserve.gov": 1,
     "sec.gov": 1,
@@ -163,10 +167,47 @@ def list_source_profiles(path: str = SOURCES_FILE) -> list[str]:
     return sorted(profiles) if isinstance(profiles, dict) else []
 
 
-def derive_tier(url: str, registry: dict[str, int]) -> tuple[int, str]:
+def load_companies(path: str = SOURCES_FILE) -> dict[str, dict]:
+    """讀 sources.json 的 companies 登錄表；缺檔或格式壞掉時回空 dict。
+
+    代號是判定鍵——公司名稱會改，代號不會。
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh).get("companies")
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def load_tier_suffixes(path: str = SOURCES_FILE) -> dict[str, int]:
+    """讀 source_tier_suffixes（政府／官方網域字尾）。
+
+    字尾的註冊資格受限於公務機關，是可驗證的客觀性質，因此可以在不窮舉各國
+    每一個部會的情況下推導層級。缺檔或格式壞掉時回退內建預設。
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh).get("source_tier_suffixes")
+    except (OSError, json.JSONDecodeError):
+        return dict(_FALLBACK_SUFFIXES)
+    if not isinstance(raw, dict):
+        return dict(_FALLBACK_SUFFIXES)
+    parsed = {
+        str(k).lower(): v for k, v in raw.items()
+        if isinstance(k, str) and k.startswith(".") and v in (1, 2, 3)
+    }
+    return parsed or dict(_FALLBACK_SUFFIXES)
+
+
+def derive_tier(
+    url: str, registry: dict[str, int], suffixes: dict[str, int] | None = None
+) -> tuple[int, str]:
     """由網域推導來源層級，回傳 (層級, 判定理由)。
 
-    比對主機名與其各級父網域，取最長（最精確）的登錄項；未登錄降為第三層。
+    順序：精確網域（含各級父網域，取最長匹配）→ 官方網域字尾 → 預設第三層。
+    精確登錄優先於字尾，是為了保留個別降級的能力——某個 .gov 子網域若只是
+    轉載或公關頁面，可以單獨登錄成較低層級而不必動整條字尾規則。
     """
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     if not host:
@@ -176,6 +217,9 @@ def derive_tier(url: str, registry: dict[str, int]) -> tuple[int, str]:
         candidate = ".".join(labels[i:])
         if candidate in registry:
             return registry[candidate], f"網域 {candidate} 登錄為第 {registry[candidate]} 層"
+    for suffix, tier in sorted((suffixes or {}).items(), key=lambda kv: -len(kv[0])):
+        if host.endswith(suffix):
+            return tier, f"網域 {host} 符合官方字尾 {suffix}，推導為第 {tier} 層"
     return DEFAULT_TIER, f"網域 {host} 未登錄，依最不利假設列第 {DEFAULT_TIER} 層"
 
 
@@ -346,6 +390,33 @@ def _search_jsonld(node: object, key: str) -> str | None:
     return None
 
 
+# JSON 路徑語法：`a.b.c` 走字典，`[鍵=值]` 在陣列中選出第一個相符的元素。
+# 例：`[公司代號=2330].營業收入-當月營收` —— 公開資料 API 一支涵蓋全體上市公司，
+# 靠選列取出某一家，不必為每家公司各開一支 profile。
+_JSON_TOKEN = re.compile(r"\[[^\]]*\]|[^.\[\]]+")
+_JSON_SELECTOR = re.compile(r"\[([^\]=]+)=([^\]]*)\]")
+
+
+def _json_lookup(node: object, path: str) -> object | None:
+    """依路徑取出純量值；任何一步走不通就回 None（不猜、不回退）。"""
+    for token in _JSON_TOKEN.findall(path):
+        selector = _JSON_SELECTOR.fullmatch(token)
+        if selector:
+            if not isinstance(node, list):
+                return None
+            key, want = selector.group(1), selector.group(2)
+            node = next(
+                (e for e in node if isinstance(e, dict) and str(e.get(key, "")) == want), None
+            )
+        else:
+            if not isinstance(node, dict):
+                return None
+            node = node.get(token)
+        if node is None:
+            return None
+    return node if isinstance(node, (str, int, float)) else None
+
+
 def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[str, str, str] | None:
     """依擷取器種類抽出 (原始值, 證據片段, 比對面)；抽不到回傳 None。
 
@@ -372,6 +443,13 @@ def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[s
             if arg in names and "content" in attrs:
                 return attrs["content"], tag.strip(), "markup"
         return None
+    if kind == "json":
+        try:
+            data = json.loads(body.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            return None
+        value = _json_lookup(data, arg)
+        return (str(value), str(value), "markup") if value is not None else None
     if kind == "xml":
         # XML 用 XML 解析，不用 regex：RSS 的第一個 <title> 是頻道標題不是最新一則，
         # regex 會靜靜給出錯的值——錯值比抓不到危險得多。
@@ -409,9 +487,9 @@ def apply_extractors(
         if not arg:
             findings.append(Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的設定 {rule!r} 須為 kind:arg"))
             continue
-        if kind not in ("jsonld", "xml", "meta", "regex", "near"):
+        if kind not in ("jsonld", "json", "xml", "meta", "regex", "near"):
             findings.append(
-                Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的擷取器 {kind!r} 不支援（可用 jsonld/xml/meta/regex/near）")
+                Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的擷取器 {kind!r} 不支援（可用 jsonld/json/xml/meta/regex/near）")
             )
             continue
         result = _extract_one(kind, arg, body, content_type)
@@ -470,7 +548,7 @@ def build_record(
 ) -> tuple[dict, list[Finding]]:
     """組出證據紀錄。擷取失敗時回傳只有失敗資訊的紀錄（不含 fields/evidence）。"""
     findings = list(fetched.findings)
-    tier, reason = derive_tier(fetched.final_url or fetched.url, registry)
+    tier, reason = derive_tier(fetched.final_url or fetched.url, registry, load_tier_suffixes())
     stamp = retrieved_at or datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     resolved_profile = {**DEFAULT_PROFILE, **(profile or {})}
     record = {
@@ -736,6 +814,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", metavar="NAME",
                         help="套用 sources.json 的 source_profiles 設定（url／抓取條件／欄位擷取／compare_key）")
     parser.add_argument("--list-profiles", action="store_true", help="列出可用的 profile 後結束")
+    parser.add_argument("--list-companies", action="store_true",
+                        help="列出公司登錄表（代號／名稱／鏈段）後結束")
     parser.add_argument("--all-profiles", action="store_true",
                         help="跑完所有 profile（略過 example=true 者）並列出摘要")
     parser.add_argument("--field", action="append", default=[], metavar="NAME=VALUE",
@@ -757,6 +837,18 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(items, list):
             return _report([Finding("FATAL", "BAD_INPUT", "items 檔須為 JSON array")])
         return _report(cross_check_intel(items, _load_records(args.out)))
+
+    if args.list_companies:
+        companies = load_companies()
+        if not companies:
+            print("sources.json 沒有 companies 登錄表。")
+            return 0
+        for code, info in companies.items():
+            segments = "、".join(info.get("segments", [])) or "（無對應鏈段）"
+            print(f"{code}  {info.get('name', ''):<10} {info.get('market', ''):<6} {segments}")
+            if info.get("segment_note"):
+                print(f"        註：{info['segment_note']}")
+        return 0
 
     if args.list_profiles:
         names = list_source_profiles()
