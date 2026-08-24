@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# 證據管線產出：快照為原站原始位元組，不進版控（可由 evidence 紀錄重抓）
+# 快照是原站原始位元組（體積大、含第三方內容），不進版控；
+# 證據紀錄（data/evidence/*.json）刻意**進**版控——它就是稽核軌跡本身，
+# 進了版控 pre-commit 與 CI 才驗得到，紀錄裡的 sha256 之後也能拿來跟重抓的內容對。
 data/snapshots/
-data/evidence/

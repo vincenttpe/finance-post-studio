@@ -137,6 +137,15 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    FATAL（缺欄/enum 錯/層級錯）必修；TICKER_HINT WARN 人判——**投資/協作視角只寫鏈段、不出個股**是產品紅線。
 2. 判讀通過後自動封存 `data/intel_log.jsonl`（source_url 去重），累積跨期事件庫；
    寫「事件解碼」時可回讀檔案庫對照前幾期訊號。
+
+   **封存這一刻由 pre-commit 守門（裝一次就好）**：
+   ```bash
+   python3 scripts/pre_commit_gate.py --install
+   ```
+   之後只要 commit 動到 `data/intel_log.jsonl`，**新增的每一行**都必須同時通過
+   schema 守門與證據守門（有 status=OK 的證據紀錄、宣告層級與網域登錄表推導一致），
+   否則擋下 commit。只驗新增行，不重驗歷史——讓舊資料擋住新 commit 只會逼人
+   `--no-verify` 繞過，反而把守門整個廢掉。
 3. 週報是**封閉式發行**（內部參閱、限定讀者、報頭標示、不產社群版本），
    骨架遵循三問框架（What's new? / So what? / Implications 三軸），
    成文後 MUST 對照 `principle-library.md` 跑四條原則庫檢查點——
