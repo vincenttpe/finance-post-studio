@@ -20,6 +20,7 @@
     python3 fetch_evidence.py URL --source-id official-site-A --out data/evidence
     python3 fetch_evidence.py --profile fed-press                 # 套用 sources.json 的來源設定
     python3 fetch_evidence.py --list-profiles                     # 列出可用的來源設定
+    python3 fetch_evidence.py --all-profiles                      # 跑完所有來源並列摘要
     python3 fetch_evidence.py --verify data/evidence/<id>.json    # 用快照重驗雜湊與引文
     python3 fetch_evidence.py --check-intel items.json            # 週報 items 的證據覆蓋率
 回傳碼：有任一 FATAL → 1；否則 0（WARN 不影響回傳碼）。
@@ -82,6 +83,14 @@ _CHALLENGE_MARKERS = (
     "cf-browser-verification",
     "access denied",
 )
+# JS 殼的指紋。抓得到 200、體積也夠大，但實質內容要等前端渲染才出現——
+# 對本工具而言那等於沒抓到，卻不會被 TOO_SHORT 擋下。
+_SHELL_MARKERS = re.compile(r"\b(loading|please enable javascript|you need to enable javascript)\b", re.I)
+_SHELL_MIN_BYTES = 50_000
+# 兩個訊號要同時成立才判：佔位詞數量是強訊號（真實文章不會出現五次 Loading），
+# 文字佔比是弱訊號、門檻放寬到 0.05——實測 platform.claude.com 的文件殼是 0.025，
+# 把門檻壓在 0.02 會剛好漏掉它。
+_SHELL_MAX_TEXT_RATIO = 0.05
 _SCRIPT_STYLE = re.compile(r"<(script|style)\b.*?</\1>", re.I | re.S)
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
@@ -192,6 +201,20 @@ def _surface(body: bytes, scope: str, content_type: str = "") -> str:
     if scope == "markup":
         return _WS.sub(" ", body.decode("utf-8", errors="replace")).strip()
     return _text_of(body, content_type or "text/html")
+
+
+def looks_like_js_shell(body: bytes, content_type: str = "") -> bool:
+    """這份回應像不像「還沒渲染的殼」。
+
+    刻意只回布林、由呼叫端判 WARN 而非 FATAL：這是啟發式，誤判的代價
+    （擋掉一個好來源）比漏判（多一行提醒）大。真正的保證仍在別處——
+    沒有 extract 或 --quote 解析成功，就沒有任何數字被授權寫進貼文。
+    """
+    if len(body) < _SHELL_MIN_BYTES:
+        return False
+    text = _text_of(body, content_type)
+    ratio = len(text) / max(len(body), 1)
+    return ratio < _SHELL_MAX_TEXT_RATIO and len(_SHELL_MARKERS.findall(text)) >= 5
 
 
 def classify_failure(status: int, final_url: str, body: bytes, content_type: str = "") -> str | None:
@@ -510,6 +533,18 @@ def build_record(
     record["compare_key"] = list(compare_key or [])
     # 變更訊號取欄位級 canonical hash，不取整頁位元組雜湊（後者被頁面雜訊主導）。
     record["fields_sha256"] = fields_digest(resolved_fields)
+    if not record["fields"] and not record["evidence"]:
+        findings.append(
+            Finding("WARN", "NO_FIELDS_VERIFIED",
+                    "抓到了，但沒有任何欄位或引文通過查核——這筆紀錄不授權任何數字，"
+                    "只是一份快照")
+        )
+    if looks_like_js_shell(fetched.body, fetched.content_type):
+        findings.append(
+            Finding("WARN", "LIKELY_JS_SHELL",
+                    "內容疑似尚未渲染的前端殼（體積大但文字極少且多為 Loading 佔位），"
+                    "實質資料可能不在靜態 HTML 裡")
+        )
     if tier >= 3 and record["fields"]:
         findings.append(
             Finding("WARN", "TIER3_FIELDS",
@@ -639,6 +674,61 @@ def _load_records(evidence_dir: str) -> list[dict]:
     return records
 
 
+def run_profile(name: str, args) -> tuple[dict, list[Finding]]:
+    """跑單一 profile，回傳 (紀錄, findings)。供 CLI 單跑與 --all-profiles 共用。"""
+    config = load_source_profile(name) or {}
+    fetched = fetch(config.get("url", ""))
+    record, findings = build_record(
+        fetched,
+        source_id=name,
+        registry=load_tier_registry(),
+        profile=config.get("network_profile"),
+        extract=config.get("extract"),
+        quotes=config.get("claims"),
+        compare_key=config.get("compare_key"),
+    )
+    save_record(record, fetched.body, evidence_dir=args.out, snapshot_dir=args.snapshot_dir)
+    return record, findings
+
+
+def _run_all_profiles(args) -> int:
+    """依序跑完所有非範例 profile，印一行一則的摘要。
+
+    刻意不因單一來源失敗就中止：一次跑完才看得出「哪些拿得到、哪些拿不到」，
+    而那份清單本身就是要寫進貼文的來源分級資訊。
+    """
+    names = [n for n in list_source_profiles() if not (load_source_profile(n) or {}).get("example")]
+    if not names:
+        print("沒有可跑的 profile。")
+        return 0
+    failed = 0
+    print(f"{'profile':<20} {'層級':<4} {'狀態':<14} {'bytes':>8}  說明")
+    for name in names:
+        record, findings = run_profile(name, args)
+        status = record.get("status", "?")
+        detail = record.get("failure", "")
+        warn_codes = [f.code for f in findings if f.severity == "WARN"]
+        if not detail:
+            fatal = [f for f in findings if f.severity == "FATAL"]
+            if fatal:
+                detail = fatal[0].code
+            elif "NO_FIELDS_VERIFIED" in warn_codes:
+                detail = "／".join(warn_codes)
+                status = "OK（未查核）"
+            else:
+                detail = f"{len(record.get('fields', {}))} 個欄位"
+                if warn_codes:
+                    detail += "，" + "／".join(warn_codes)
+        if not status.startswith("OK") or status == "OK（未查核）":
+            failed += 1
+        print(f"{name:<20} {record.get('source_tier', '?'):<4} {status:<14} "
+              f"{record.get('byte_len', 0):>8}  {detail}")
+    print(f"\n{len(names)} 個來源，{len(names) - failed} 個查核到內容，{failed} 個沒有。"
+          f"\n「沒有」包含抓不到、以及抓到但沒有任何欄位或引文通過查核——兩者一律當查不到"
+          f"處理：\n改定性描述，不得回頭用搜尋摘要寫死數字。")
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="證據擷取與查核")
     parser.add_argument("url", nargs="?", help="要擷取的 URL")
@@ -646,6 +736,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", metavar="NAME",
                         help="套用 sources.json 的 source_profiles 設定（url／抓取條件／欄位擷取／compare_key）")
     parser.add_argument("--list-profiles", action="store_true", help="列出可用的 profile 後結束")
+    parser.add_argument("--all-profiles", action="store_true",
+                        help="跑完所有 profile（略過 example=true 者）並列出摘要")
     parser.add_argument("--field", action="append", default=[], metavar="NAME=VALUE",
                         help="要記錄的結構化欄位，可重複")
     parser.add_argument("--quote", action="append", default=[], metavar="NAME=QUOTE",
@@ -670,6 +762,9 @@ def main(argv: list[str] | None = None) -> int:
         names = list_source_profiles()
         print("\n".join(names) if names else "sources.json 沒有 source_profiles。")
         return 0
+
+    if args.all_profiles:
+        return _run_all_profiles(args)
 
     profile_config: dict = {}
     if args.profile:

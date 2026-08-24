@@ -16,6 +16,7 @@ from fetch_evidence import (  # noqa: E402
     apply_extractors,
     list_source_profiles,
     load_source_profile,
+    looks_like_js_shell,
     build_context_key,
     fields_digest,
     normalize_value,
@@ -481,6 +482,59 @@ class ExtractorEvidenceVerificationTest(unittest.TestCase):
             codes = {f.code for f in verify_record(path)}
             self.assertIn("HASH_MISMATCH", codes)
             self.assertIn("VALUE_CHANGED", codes)
+
+
+class JsShellDetectionTest(unittest.TestCase):
+    """抓到 200、體積很大，但實質內容還沒渲染——TOO_SHORT 擋不到這種。
+
+    實例：platform.claude.com 的文件頁回 1.16 MB，內文卻是一整排 Loading 佔位，
+    文字佔比 0.025。這種紀錄 status 是 OK，最容易被讀成「查證過了」。
+    """
+
+    # 真實的殼是「大量標記、極少文字」。早一版的 fixture 塞了六萬個字元的內文，
+    # 文字佔比接近 1，當然不會被判為殼——錯的是 fixture 不是啟發式。
+    _SHELL = (b"<html><body>"
+              + b'<div class="skeleton" data-id="0123456789abcdef" aria-hidden="true"></div>' * 800
+              + b"<span>Loading</span>" * 16
+              + b"</body></html>")
+
+    def test_large_page_of_placeholders_is_flagged(self):
+        self.assertTrue(looks_like_js_shell(self._SHELL, "text/html"))
+
+    def test_text_dense_page_is_not_flagged(self):
+        article = b"<html><body><p>" + ("實質內容。" * 8000).encode() + b"</p></body></html>"
+        self.assertFalse(looks_like_js_shell(article, "text/html"))
+
+    def test_small_page_never_flagged(self):
+        self.assertFalse(looks_like_js_shell(b"<html><body>Loading</body></html>", "text/html"))
+
+    def test_single_loading_mention_is_not_enough(self):
+        body = b"<html><body><p>Loading times improved.</p>" + b"<i>" + b"b" * 60_000 + b"</i></body></html>"
+        self.assertFalse(looks_like_js_shell(body, "text/html"))
+
+
+class UnverifiedButFetchedTest(unittest.TestCase):
+    def test_fetch_without_any_verified_field_warns(self):
+        """抓到不等於查核到。這筆紀錄不授權任何數字，只是一份快照。"""
+        body = b"<html><body>" + b"<p>plain</p>" * 80 + b"</body></html>"
+        record, findings = build_record(
+            Fetched("https://menlovc.com/x", "https://menlovc.com/x", 200, body, "text/html"),
+            source_id="menlo", registry=load_tier_registry(),
+        )
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual(record["fields"], {})
+        codes = [f.code for f in findings]
+        self.assertIn("NO_FIELDS_VERIFIED", codes)
+        self.assertFalse([f for f in findings if f.severity == "FATAL"])
+
+    def test_verified_field_clears_the_warning(self):
+        body = b"<html><body><p>Anthropic holds 40% of enterprise LLM API spend.</p>" + b"<p>x</p>" * 80 + b"</body></html>"
+        _, findings = build_record(
+            Fetched("https://menlovc.com/x", "https://menlovc.com/x", 200, body, "text/html"),
+            source_id="menlo", registry=load_tier_registry(),
+            quotes={"share": "Anthropic holds 40% of enterprise LLM API spend."},
+        )
+        self.assertNotIn("NO_FIELDS_VERIFIED", [f.code for f in findings])
 
 
 if __name__ == "__main__":
