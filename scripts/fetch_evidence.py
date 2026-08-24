@@ -183,6 +183,17 @@ def _text_of(body: bytes, content_type: str = "") -> str:
     return _WS.sub(" ", text).strip()
 
 
+def _surface(body: bytes, scope: str, content_type: str = "") -> str:
+    """引文要比對哪一個面：去標籤後的文字，或原始標記。
+
+    meta 的 content 屬性、JSON-LD 的內容都只存在於標記裡（前者在屬性、後者在
+    被 _text_of 剝掉的 <script> 內），拿去跟純文字比對永遠找不到。
+    """
+    if scope == "markup":
+        return _WS.sub(" ", body.decode("utf-8", errors="replace")).strip()
+    return _text_of(body, content_type or "text/html")
+
+
 def classify_failure(status: int, final_url: str, body: bytes, content_type: str = "") -> str | None:
     """判定這次擷取是否失敗。回傳失敗碼，或 None 代表成功。
 
@@ -244,10 +255,10 @@ def fetch(url: str, *, timeout: int = TIMEOUT_SECONDS) -> Fetched:
 # 引文查核與紀錄產生
 # --------------------------------------------------------------------------
 
-def verify_quote(body: bytes, quote: str, content_type: str = "") -> bool:
-    """引文是否真的出現在內文中（空白正規化後逐字比對）。"""
+def verify_quote(body: bytes, quote: str, content_type: str = "", *, scope: str = "text") -> bool:
+    """引文是否真的出現在來源的指定面中（空白正規化後逐字比對）。"""
     needle = _WS.sub(" ", quote).strip()
-    return bool(needle) and needle in _text_of(body, content_type)
+    return bool(needle) and needle in _surface(body, scope, content_type)
 
 
 # --------------------------------------------------------------------------
@@ -312,8 +323,12 @@ def _search_jsonld(node: object, key: str) -> str | None:
     return None
 
 
-def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[str, str] | None:
-    """依擷取器種類抽出 (原始值, 證據片段)；抽不到回傳 None。"""
+def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[str, str, str] | None:
+    """依擷取器種類抽出 (原始值, 證據片段, 比對面)；抽不到回傳 None。
+
+    第三個元素決定證據要拿去跟哪一個面比對——存錯面會讓 --verify 報出假的
+    QUOTE_NOT_FOUND，把可信的紀錄誤判成被竄改。
+    """
     html = body.decode("utf-8", errors="replace")
     text = _text_of(body, content_type)
     if kind == "jsonld":
@@ -324,14 +339,15 @@ def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[s
                 continue
             found = _search_jsonld(data, arg)
             if found is not None:
-                return found, f"application/ld+json: {arg}={found}"
+                # 值本身逐字存在於 <script> 區塊內，但該區塊會被 _text_of 剝掉。
+                return found, found, "markup"
         return None
     if kind == "meta":
         for tag in _META_TAG.findall(html):
             attrs = {k.lower(): v for k, v in _ATTR.findall(tag)}
             names = {attrs.get("name", ""), attrs.get("property", ""), attrs.get("itemprop", "")}
             if arg in names and "content" in attrs:
-                return attrs["content"], tag.strip()
+                return attrs["content"], tag.strip(), "markup"
         return None
     if kind == "xml":
         # XML 用 XML 解析，不用 regex：RSS 的第一個 <title> 是頻道標題不是最新一則，
@@ -342,19 +358,20 @@ def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[s
             return None
         node = root.find(arg)
         value = (node.text or "").strip() if node is not None else ""
-        return (value, f"{arg}={value}") if value else None
+        # 元素文字去標籤後仍逐字存在，證據就存值本身；路徑留在 extractor 欄位。
+        return (value, value, "text") if value else None
     if kind == "regex":
         matched = re.search(arg, html, re.S)
         if matched:
             value = matched.group(1) if matched.groups() else matched.group(0)
-            return value, matched.group(0)[:200]
+            return value, matched.group(0)[:200], "markup"
         return None
     if kind == "near":
         idx = text.find(arg)
         if idx < 0:
             return None
         snippet = text[max(0, idx - 80): idx + 160].strip()
-        return snippet, snippet
+        return snippet, snippet, "text"
     return None
 
 
@@ -378,11 +395,19 @@ def apply_extractors(
         if result is None:
             findings.append(Finding("FATAL", "FIELD_NOT_FOUND", f"欄位 {name} 以 {rule!r} 抽不到值"))
             continue
-        raw, evidence = result
+        raw, evidence, scope = result
+        if not verify_quote(body, evidence, content_type, scope=scope):
+            # 寫入前就自我查核：存不可回驗的證據，等於留一顆之後才炸的假警報。
+            findings.append(
+                Finding("FATAL", "EVIDENCE_NOT_VERIFIABLE",
+                        f"欄位 {name} 的證據片段無法在來源的 {scope} 面回驗")
+            )
+            continue
         fields[name] = {
             "value_raw": raw,
             "value_normalized": normalize_value(raw),
             "evidence": evidence,
+            "evidence_scope": scope,
             "extractor": rule,
         }
     return fields, findings
@@ -442,6 +467,7 @@ def build_record(
         "tier_reason": reason,
         "network_profile": resolved_profile,
         "context_key": build_context_key(resolved_profile),
+        "content_type": fetched.content_type,
         "content_sha256": hashlib.sha256(fetched.body).hexdigest(),
         "byte_len": len(fetched.body),
     }
@@ -460,14 +486,19 @@ def build_record(
     evidence: list[dict] = []
     for name, quote in (quotes or {}).items():
         if verify_quote(fetched.body, quote, fetched.content_type):
-            evidence.append({"field": name, "quote": quote})
+            evidence.append({"field": name, "quote": quote, "scope": "text"})
         else:
             findings.append(
                 Finding("FATAL", "QUOTE_NOT_FOUND", f"欄位 {name} 的引文未出現在擷取內容中：{quote!r}")
             )
     for name, value in resolved_fields.items():
         if isinstance(value, dict) and value.get("evidence"):
-            evidence.append({"field": name, "quote": value["evidence"], "extractor": value.get("extractor", "")})
+            evidence.append({
+                "field": name,
+                "quote": value["evidence"],
+                "scope": value.get("evidence_scope", "text"),
+                "extractor": value.get("extractor", ""),
+            })
 
     missing_keys = [k for k in (compare_key or []) if k not in resolved_fields]
     if missing_keys:
@@ -527,10 +558,13 @@ def verify_record(record_path: str) -> list[Finding]:
     digest = hashlib.sha256(body).hexdigest()
     if digest != record.get("content_sha256"):
         findings.append(Finding("FATAL", "HASH_MISMATCH", f"快照雜湊與紀錄不符（{digest[:16]}…）"))
+    content_type = record.get("content_type", "")
     for item in record.get("evidence", []):
-        if not verify_quote(body, item.get("quote", "")):
+        scope = item.get("scope", "text")
+        if not verify_quote(body, item.get("quote", ""), content_type, scope=scope):
             findings.append(
-                Finding("FATAL", "QUOTE_NOT_FOUND", f"欄位 {item.get('field')} 的引文已無法在快照中找到")
+                Finding("FATAL", "QUOTE_NOT_FOUND",
+                        f"欄位 {item.get('field')} 的引文已無法在快照的 {scope} 面找到")
             )
     return findings
 

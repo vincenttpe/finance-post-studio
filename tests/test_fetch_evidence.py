@@ -370,5 +370,58 @@ class SourceProfileLoadingTest(unittest.TestCase):
         self.assertIsNone(load_source_profile("no-such-profile"))
 
 
+class EvidenceRoundTripTest(unittest.TestCase):
+    """--verify 必須能回驗每一種擷取器留下的證據。
+
+    這是實跑真實 feed 時才發現的洞：xml/jsonld 原本存「路徑=值」、meta/regex 存原始
+    標籤，而回驗一律拿去跟「去標籤後的文字」比，於是完全沒被竄改的紀錄也會報
+    QUOTE_NOT_FOUND——假警報比不警報更傷，因為它會訓練人忽略這個訊號。
+    """
+
+    def _round_trip(self, body: bytes, content_type: str, extract: dict) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            record, findings = build_record(
+                Fetched("https://vendor.example.com/p", "https://vendor.example.com/p",
+                        200, body, content_type),
+                source_id="vendor", registry={"vendor.example.com": 1}, extract=extract,
+            )
+            self.assertFalse([f for f in findings if f.severity == "FATAL"], findings)
+            self.assertEqual(record["status"], "OK")
+            path, _ = save_record(record, body, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            return verify_record(path)
+
+    def test_xml_evidence_round_trips(self):
+        self.assertEqual(
+            self._round_trip(_RSS, "application/xml", {"t": "xml:channel/item/title"}), []
+        )
+
+    def test_meta_and_jsonld_and_regex_evidence_round_trip(self):
+        self.assertEqual(
+            self._round_trip(_RICH, "text/html", {
+                "part_number": "jsonld:sku",
+                "revision": "meta:document-revision",
+                "price": "regex:NT\\$([\\d,]+)",
+            }),
+            [],
+        )
+
+    def test_near_evidence_round_trips(self):
+        self.assertEqual(
+            self._round_trip(_RICH, "text/html", {"status": "near:Product lifecycle"}), []
+        )
+
+    def test_scope_is_recorded_per_evidence_entry(self):
+        record, _ = build_record(
+            Fetched("https://vendor.example.com/p", "https://vendor.example.com/p",
+                    200, _RICH, "text/html"),
+            source_id="vendor", registry={"vendor.example.com": 1},
+            extract={"part_number": "jsonld:sku", "status": "near:Product lifecycle"},
+        )
+        scopes = {e["field"]: e["scope"] for e in record["evidence"]}
+        self.assertEqual(scopes["part_number"], "markup")
+        self.assertEqual(scopes["status"], "text")
+
+
 if __name__ == "__main__":
     unittest.main()
