@@ -53,6 +53,16 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    來源細節見 `trend-sources.md`；新增/調整 feed 與 subreddit 改 `scripts/sources.json` 即可（找不到該檔會自動 fallback 內建預設）。
 2. 把回傳的排序清單呈現給使用者，**請使用者挑一個**（或自己給主題）。
    - **數字來源門檻（MUST）**：選題後若貼文要寫**具體數字**（漲跌幅、估值、點位），因預設抓的是媒體 RSS（第三層），MUST 先補第一手來源（財報/官方數字）或請使用者提供；無法證實就改定性描述，**不寫死**（呼應 `source-critique.md` 來源分級）。
+
+     **層級與引文用 code 定案（MUST，勿靠自覺）**：要寫進貼文的每個具體數字，先跑一次證據擷取，
+     由網域登錄表推導層級、並強制引文真的出現在抓回的內容裡：
+     ```bash
+     python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py <URL> \
+       --field share_anthropic=40 --quote "share_anthropic=40% of enterprise LLM API spend"
+     ```
+     `status` 不是 `OK`（EGRESS_BLOCKED／HTTP_FORBIDDEN／LOGIN_REDIRECT／CHALLENGE_PAGE／TOO_SHORT）
+     一律視為**擷取失敗，不是資料變更**——該數字當作沒查到，改定性描述或請使用者提供，
+     **不得因為抓不到就退回用搜尋摘要寫死數字**。
 3. 若回傳空清單（無網路/feed 失效/限流）：告知使用者，改請他直接給主題、改 `--source hn`、或手動參考 `trend-sources.md`；**不要假裝抓到資料，也不要自己編造行情數字**。
 
 ### Level 1 — 撰寫貼文（核心）
@@ -97,7 +107,8 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
    ```
    preset 定義在 `scripts/sources.json` 的 `query_presets`，新讀者群/新主題直接加一組即可。
-2. 選 2~3 則**互相成脈絡**的事件，MUST 逐則讀原文查證（fetch 清單只是索引）；
+2. 選 2~3 則**互相成脈絡**的事件，MUST 逐則讀原文查證（fetch 清單只是索引），
+   查證結果以 `fetch_evidence.py` 留下證據紀錄與快照；
    讀不到原文的降為定性引用並在文中明說層級。第一手來源（公司新聞稿/官方數據）能查就查，
    查了沒有也要在文中誠實揭露（例如「官網僅見財報，未見獨立新聞稿」）。
 3. 敘事拆解與素材拆解產物（上方步驟 0）照常，附在導讀之前；

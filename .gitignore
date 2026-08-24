@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# 證據管線產出：快照為原站原始位元組，不進版控（可由 evidence 紀錄重抓）
+data/snapshots/
+data/evidence/

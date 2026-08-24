@@ -9,7 +9,20 @@
     "Fed-Press": "https://www.federalreserve.gov/feeds/press_monetary.xml"
   },
   "query_presets": {
-    "taiwan-supply-chain": ["Taiwan", "TSMC", "supply chain", "semiconductor", "chip", "server", "foundry", "Nvidia", "data center", "HBM", "CoWoS", "ODM"]
+    "taiwan-supply-chain": [
+      "Taiwan",
+      "TSMC",
+      "supply chain",
+      "semiconductor",
+      "chip",
+      "server",
+      "foundry",
+      "Nvidia",
+      "data center",
+      "HBM",
+      "CoWoS",
+      "ODM"
+    ]
   },
   "subreddits": [
     "stocks",
@@ -19,5 +32,38 @@
     "economics",
     "finance",
     "Bogleheads"
-  ]
+  ],
+  "source_tiers_comment": "fetch_evidence.py 的來源層級登錄表（對應 references/source-critique.md 三層分級）。1=原始數據與公共機構、2=有方法論的研究報告、3=一般媒體與社群。未登錄網域一律推導為第 3 層（最不利假設），要升級請在此明確登錄。",
+  "source_tiers": {
+    "federalreserve.gov": 1,
+    "sec.gov": 1,
+    "bls.gov": 1,
+    "bis.org": 1,
+    "twse.com.tw": 1,
+    "mops.twse.com.tw": 1,
+    "moea.gov.tw": 1,
+    "dgbas.gov.tw": 1,
+    "tsmc.com": 1,
+    "anthropic.com": 1,
+    "openai.com": 1,
+    "nvidia.com": 1,
+    "menlovc.com": 2,
+    "artificialanalysis.ai": 2,
+    "epoch.ai": 2,
+    "hai.stanford.edu": 2,
+    "sacra.com": 2,
+    "man.com": 2,
+    "cnbc.com": 3,
+    "bloomberg.com": 3,
+    "reuters.com": 3,
+    "nytimes.com": 3,
+    "marketwatch.com": 3,
+    "techcrunch.com": 3,
+    "axios.com": 3,
+    "scmp.com": 3,
+    "forbes.com": 3,
+    "stratechery.com": 3,
+    "reddit.com": 3,
+    "news.ycombinator.com": 3
+  }
 }
