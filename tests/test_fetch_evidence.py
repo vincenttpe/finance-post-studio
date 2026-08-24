@@ -423,5 +423,65 @@ class EvidenceRoundTripTest(unittest.TestCase):
         self.assertEqual(scopes["status"], "text")
 
 
+class ExtractorEvidenceVerificationTest(unittest.TestCase):
+    """擷取器的證據靠「重跑擷取器比值」回驗，不是子字串搜尋。
+
+    子字串搜尋在兩個常見的 XML 情境下都會失敗，而且兩者失敗在不同的面上——
+    所以「猜哪個面」永遠有一半會錯：
+      - CDATA：值在原始標記裡（可搜），但整段 <![CDATA[...]]> 會被標籤 regex
+        吃掉，去標籤文字裡找不到。
+      - 實體轉義：ElementTree 還原成 & ，但原始標記裡是 &amp;，兩個面都找不到。
+    """
+
+    _CDATA = (b'<?xml version="1.0"?><rss version="2.0"><channel><item>'
+              b'<title>Release</title>'
+              b'<link><![CDATA[https://www.federalreserve.gov/a.htm]]></link>'
+              b'</item></channel></rss>')
+    _ENTITY = (b'<?xml version="1.0"?><rss version="2.0"><channel><item>'
+               b'<title>Banks &amp; Credit Unions</title>'
+               b'</item></channel></rss>')
+
+    def _round_trip(self, body: bytes, extract: dict) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            record, findings = build_record(
+                Fetched("https://www.federalreserve.gov/f.xml",
+                        "https://www.federalreserve.gov/f.xml", 200, body, "application/xml"),
+                source_id="fed", registry={"federalreserve.gov": 1}, extract=extract,
+            )
+            self.assertFalse([f for f in findings if f.severity == "FATAL"], findings)
+            path, _ = save_record(record, body, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            return verify_record(path)
+
+    def test_cdata_value_round_trips(self):
+        url = "https://www.federalreserve.gov/a.htm"
+        # 子字串搜尋在去標籤文字面上找不到——這就是先前假警報的來源。
+        self.assertFalse(verify_quote(self._CDATA, url, "application/xml", scope="text"))
+        self.assertEqual(self._round_trip(self._CDATA, {"latest_link": "xml:channel/item/link"}), [])
+
+    def test_entity_escaped_value_round_trips(self):
+        value = "Banks & Credit Unions"
+        # 實體轉義時兩個面都找不到，子字串搜尋在這裡根本無解。
+        self.assertFalse(verify_quote(self._ENTITY, value, "application/xml", scope="text"))
+        self.assertFalse(verify_quote(self._ENTITY, value, "application/xml", scope="markup"))
+        self.assertEqual(self._round_trip(self._ENTITY, {"t": "xml:channel/item/title"}), [])
+
+    def test_changed_value_in_snapshot_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _ = build_record(
+                Fetched("https://www.federalreserve.gov/f.xml",
+                        "https://www.federalreserve.gov/f.xml", 200, self._CDATA, "application/xml"),
+                source_id="fed", registry={"federalreserve.gov": 1},
+                extract={"latest_link": "xml:channel/item/link"},
+            )
+            path, snapshot = save_record(record, self._CDATA, evidence_dir=os.path.join(tmp, "e"),
+                                         snapshot_dir=os.path.join(tmp, "s"))
+            with open(snapshot, "wb") as fh:
+                fh.write(self._CDATA.replace(b"/a.htm", b"/hijacked.htm"))
+            codes = {f.code for f in verify_record(path)}
+            self.assertIn("HASH_MISMATCH", codes)
+            self.assertIn("VALUE_CHANGED", codes)
+
+
 if __name__ == "__main__":
     unittest.main()

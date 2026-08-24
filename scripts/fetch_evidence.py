@@ -396,13 +396,6 @@ def apply_extractors(
             findings.append(Finding("FATAL", "FIELD_NOT_FOUND", f"欄位 {name} 以 {rule!r} 抽不到值"))
             continue
         raw, evidence, scope = result
-        if not verify_quote(body, evidence, content_type, scope=scope):
-            # 寫入前就自我查核：存不可回驗的證據，等於留一顆之後才炸的假警報。
-            findings.append(
-                Finding("FATAL", "EVIDENCE_NOT_VERIFIABLE",
-                        f"欄位 {name} 的證據片段無法在來源的 {scope} 面回驗")
-            )
-            continue
         fields[name] = {
             "value_raw": raw,
             "value_normalized": normalize_value(raw),
@@ -498,6 +491,7 @@ def build_record(
                 "quote": value["evidence"],
                 "scope": value.get("evidence_scope", "text"),
                 "extractor": value.get("extractor", ""),
+                "value": value.get("value_raw", ""),
             })
 
     missing_keys = [k for k in (compare_key or []) if k not in resolved_fields]
@@ -560,6 +554,25 @@ def verify_record(record_path: str) -> list[Finding]:
         findings.append(Finding("FATAL", "HASH_MISMATCH", f"快照雜湊與紀錄不符（{digest[:16]}…）"))
     content_type = record.get("content_type", "")
     for item in record.get("evidence", []):
+        rule = item.get("extractor", "")
+        if rule:
+            # 擷取器欄位：拿快照把同一支擷取器重跑一次比值。這比子字串搜尋精確——
+            # CDATA、實體轉義（&amp;）與標籤剝除都會讓「值」在某一個面上找不到，
+            # 猜哪個面是錯的方向，重跑則對兩者都成立。
+            kind, _, arg = rule.partition(":")
+            again = _extract_one(kind, arg, body, content_type)
+            if again is None:
+                findings.append(
+                    Finding("FATAL", "EXTRACT_FAILED",
+                            f"欄位 {item.get('field')} 以 {rule!r} 已無法從快照抽出值")
+                )
+            elif again[0] != item.get("value", ""):
+                findings.append(
+                    Finding("FATAL", "VALUE_CHANGED",
+                            f"欄位 {item.get('field')} 重抽結果與紀錄不符："
+                            f"{item.get('value', '')!r} → {again[0]!r}")
+                )
+            continue
         scope = item.get("scope", "text")
         if not verify_quote(body, item.get("quote", ""), content_type, scope=scope):
             findings.append(
