@@ -18,6 +18,8 @@
 用法：
     python3 fetch_evidence.py URL --field price_twd --quote "建議售價：NT$16,800"
     python3 fetch_evidence.py URL --source-id official-site-A --out data/evidence
+    python3 fetch_evidence.py --profile fed-press                 # 套用 sources.json 的來源設定
+    python3 fetch_evidence.py --list-profiles                     # 列出可用的來源設定
     python3 fetch_evidence.py --verify data/evidence/<id>.json    # 用快照重驗雜湊與引文
     python3 fetch_evidence.py --check-intel items.json            # 週報 items 的證據覆蓋率
 回傳碼：有任一 FATAL → 1；否則 0（WARN 不影響回傳碼）。
@@ -35,6 +37,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -122,6 +125,33 @@ def load_tier_registry(path: str = SOURCES_FILE) -> dict[str, int]:
         if isinstance(domain, str) and tier in (1, 2, 3):
             registry[domain.lower().lstrip(".")] = tier
     return registry or dict(_FALLBACK_TIERS)
+
+
+def load_source_profile(source_id: str, path: str = SOURCES_FILE) -> dict | None:
+    """讀 sources.json 的 source_profiles 取一組設定；找不到回 None。
+
+    回傳的 dict 可能含 url / network_profile / extract / compare_key，
+    讓 CLI 與程式呼叫共用同一份設定，不必兩邊各寫一次。
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            profiles = json.load(fh).get("source_profiles")
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(profiles, dict):
+        return None
+    entry = profiles.get(source_id)
+    return entry if isinstance(entry, dict) else None
+
+
+def list_source_profiles(path: str = SOURCES_FILE) -> list[str]:
+    """列出可用的 profile 名稱，供 CLI 在打錯名字時給出可選清單。"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            profiles = json.load(fh).get("source_profiles")
+    except (OSError, json.JSONDecodeError):
+        return []
+    return sorted(profiles) if isinstance(profiles, dict) else []
 
 
 def derive_tier(url: str, registry: dict[str, int]) -> tuple[int, str]:
@@ -303,6 +333,16 @@ def _extract_one(kind: str, arg: str, body: bytes, content_type: str) -> tuple[s
             if arg in names and "content" in attrs:
                 return attrs["content"], tag.strip()
         return None
+    if kind == "xml":
+        # XML 用 XML 解析，不用 regex：RSS 的第一個 <title> 是頻道標題不是最新一則，
+        # regex 會靜靜給出錯的值——錯值比抓不到危險得多。
+        try:
+            root = ET.fromstring(body)
+        except ET.ParseError:
+            return None
+        node = root.find(arg)
+        value = (node.text or "").strip() if node is not None else ""
+        return (value, f"{arg}={value}") if value else None
     if kind == "regex":
         matched = re.search(arg, html, re.S)
         if matched:
@@ -329,9 +369,9 @@ def apply_extractors(
         if not arg:
             findings.append(Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的設定 {rule!r} 須為 kind:arg"))
             continue
-        if kind not in ("jsonld", "meta", "regex", "near"):
+        if kind not in ("jsonld", "xml", "meta", "regex", "near"):
             findings.append(
-                Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的擷取器 {kind!r} 不支援（可用 jsonld/meta/regex/near）")
+                Finding("FATAL", "BAD_EXTRACTOR", f"欄位 {name} 的擷取器 {kind!r} 不支援（可用 jsonld/xml/meta/regex/near）")
             )
             continue
         result = _extract_one(kind, arg, body, content_type)
@@ -556,6 +596,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="證據擷取與查核")
     parser.add_argument("url", nargs="?", help="要擷取的 URL")
     parser.add_argument("--source-id", default="", help="來源代號（預設取主機名）")
+    parser.add_argument("--profile", metavar="NAME",
+                        help="套用 sources.json 的 source_profiles 設定（url／抓取條件／欄位擷取／compare_key）")
+    parser.add_argument("--list-profiles", action="store_true", help="列出可用的 profile 後結束")
     parser.add_argument("--field", action="append", default=[], metavar="NAME=VALUE",
                         help="要記錄的結構化欄位，可重複")
     parser.add_argument("--quote", action="append", default=[], metavar="NAME=QUOTE",
@@ -576,8 +619,22 @@ def main(argv: list[str] | None = None) -> int:
             return _report([Finding("FATAL", "BAD_INPUT", "items 檔須為 JSON array")])
         return _report(cross_check_intel(items, _load_records(args.out)))
 
-    if not args.url:
-        parser.error("需要 URL，或改用 --verify / --check-intel")
+    if args.list_profiles:
+        names = list_source_profiles()
+        print("\n".join(names) if names else "sources.json 沒有 source_profiles。")
+        return 0
+
+    profile_config: dict = {}
+    if args.profile:
+        loaded = load_source_profile(args.profile)
+        if loaded is None:
+            available = "、".join(list_source_profiles()) or "（無）"
+            parser.error(f"找不到 profile {args.profile!r}；可用：{available}")
+        profile_config = loaded
+
+    target_url = args.url or profile_config.get("url", "")
+    if not target_url:
+        parser.error("需要 URL（或用 --profile 帶入），或改用 --verify / --check-intel")
 
     def _pairs(raw: list[str], flag: str) -> dict[str, str]:
         out: dict[str, str] = {}
@@ -588,14 +645,21 @@ def main(argv: list[str] | None = None) -> int:
             out[name.strip()] = value
         return out
 
-    fetched = fetch(args.url)
-    source_id = args.source_id or (urllib.parse.urlsplit(args.url).hostname or "unknown")
+    fetched = fetch(target_url)
+    source_id = (
+        args.source_id
+        or args.profile
+        or (urllib.parse.urlsplit(target_url).hostname or "unknown")
+    )
     record, findings = build_record(
         fetched,
         source_id=source_id,
         registry=load_tier_registry(),
         fields=_pairs(args.field, "--field"),
         quotes=_pairs(args.quote, "--quote"),
+        profile=profile_config.get("network_profile"),
+        extract=profile_config.get("extract"),
+        compare_key=profile_config.get("compare_key"),
     )
     save_record(record, fetched.body, evidence_dir=args.out, snapshot_dir=args.snapshot_dir)
     print(json.dumps(record, ensure_ascii=False, indent=2))

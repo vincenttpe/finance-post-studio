@@ -14,6 +14,8 @@ from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
     Fetched,
     apply_extractors,
+    list_source_profiles,
+    load_source_profile,
     build_context_key,
     fields_digest,
     normalize_value,
@@ -289,6 +291,56 @@ class ExtractIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(record["status"], "UNVERIFIED")
         self.assertTrue(any(f.code == "MISSING_COMPARE_KEY" for f in findings))
+
+
+_RSS = b"""<?xml version="1.0"?>
+<rss version="2.0"><channel>
+<title>FRB: Press Releases - Monetary Policy</title>
+<lastBuildDate>Mon, 24 Aug 2026 13:00:00 EST</lastBuildDate>
+<item><title>FOMC statement</title><link>https://www.federalreserve.gov/a.htm</link></item>
+<item><title>Older release</title><link>https://www.federalreserve.gov/b.htm</link></item>
+</channel></rss>"""
+
+
+class XmlExtractorTest(unittest.TestCase):
+    def test_reaches_first_item_not_channel_title(self):
+        """RSS 的第一個 <title> 是頻道標題；regex 會拿錯，XML 解析不會。"""
+        fields, findings = apply_extractors(_RSS, "application/xml", {
+            "latest_title": "xml:channel/item/title",
+            "latest_link": "xml:channel/item/link",
+            "updated_at": "xml:channel/lastBuildDate",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["latest_title"]["value_raw"], "FOMC statement")
+        self.assertEqual(fields["latest_link"]["value_raw"], "https://www.federalreserve.gov/a.htm")
+
+    def test_regex_on_the_same_feed_would_grab_the_channel_title(self):
+        """釘住換掉 regex 的理由：同一份 feed 用 regex 會拿到頻道標題。"""
+        fields, _ = apply_extractors(_RSS, "application/xml",
+                                     {"latest_title": "regex:<title>([^<]+)</title>"})
+        self.assertEqual(fields["latest_title"]["value_raw"], "FRB: Press Releases - Monetary Policy")
+
+    def test_missing_path_is_reported_not_guessed(self):
+        _, findings = apply_extractors(_RSS, "application/xml", {"x": "xml:channel/nope"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_malformed_xml_does_not_raise(self):
+        _, findings = apply_extractors(b"<rss><unclosed>", "application/xml", {"x": "xml:a/b"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+
+class SourceProfileLoadingTest(unittest.TestCase):
+    def test_shipped_profiles_are_listed(self):
+        self.assertIn("fed-press", list_source_profiles())
+
+    def test_fed_press_profile_is_wired_for_xml(self):
+        profile = load_source_profile("fed-press")
+        self.assertEqual(profile["extract"]["latest_title"], "xml:channel/item/title")
+        self.assertEqual(profile["compare_key"], ["latest_link"])
+        self.assertTrue(profile["url"].startswith("https://"))
+
+    def test_unknown_profile_returns_none(self):
+        self.assertIsNone(load_source_profile("no-such-profile"))
 
 
 if __name__ == "__main__":
