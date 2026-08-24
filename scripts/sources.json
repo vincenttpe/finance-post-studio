@@ -78,7 +78,7 @@
       "extract": {
         "latest_title": "xml:channel/item/title",
         "latest_link": "xml:channel/item/link",
-        "updated_at": "xml:channel/lastBuildDate"
+        "latest_pub_date": "xml:channel/item/pubDate"
       },
       "compare_key": [
         "latest_link"

@@ -293,12 +293,24 @@ class ExtractIntegrationTest(unittest.TestCase):
         self.assertTrue(any(f.code == "MISSING_COMPARE_KEY" for f in findings))
 
 
+# 依 federalreserve.gov/feeds/press_monetary.xml 的實際結構建模（2026-08-24 抓取的
+# 快照）：channel 層只有 title / link / description / language，**沒有 lastBuildDate、
+# 也沒有 channel 層的 pubDate**；時間只存在於每個 item。原本的 profile 寫成
+# channel/lastBuildDate，第一次真實擷取就 FIELD_NOT_FOUND。
 _RSS = b"""<?xml version="1.0"?>
 <rss version="2.0"><channel>
 <title>FRB: Press Releases - Monetary Policy</title>
-<lastBuildDate>Mon, 24 Aug 2026 13:00:00 EST</lastBuildDate>
-<item><title>FOMC statement</title><link>https://www.federalreserve.gov/a.htm</link></item>
-<item><title>Older release</title><link>https://www.federalreserve.gov/b.htm</link></item>
+<link>https://www.federalreserve.gov/</link>
+<description>Monetary policy press releases</description>
+<language>en-us</language>
+<item><title>FOMC statement</title><link>https://www.federalreserve.gov/a.htm</link>
+<guid>https://www.federalreserve.gov/a.htm</guid><category>Monetary Policy</category>
+<pubDate>Mon, 24 Aug 2026 14:00:00 EST</pubDate>
+<description>The Federal Reserve issued its statement.</description></item>
+<item><title>Older release</title><link>https://www.federalreserve.gov/b.htm</link>
+<guid>https://www.federalreserve.gov/b.htm</guid><category>Monetary Policy</category>
+<pubDate>Wed, 29 Jul 2026 14:00:00 EST</pubDate>
+<description>Earlier statement.</description></item>
 </channel></rss>"""
 
 
@@ -308,11 +320,24 @@ class XmlExtractorTest(unittest.TestCase):
         fields, findings = apply_extractors(_RSS, "application/xml", {
             "latest_title": "xml:channel/item/title",
             "latest_link": "xml:channel/item/link",
-            "updated_at": "xml:channel/lastBuildDate",
+            "latest_pub_date": "xml:channel/item/pubDate",
         })
         self.assertEqual(findings, [])
         self.assertEqual(fields["latest_title"]["value_raw"], "FOMC statement")
         self.assertEqual(fields["latest_link"]["value_raw"], "https://www.federalreserve.gov/a.htm")
+        self.assertEqual(fields["latest_pub_date"]["value_raw"], "Mon, 24 Aug 2026 14:00:00 EST")
+
+    def test_channel_level_timestamp_really_is_absent(self):
+        """釘住 profile 改動的理由：這個 feed 沒有 channel 層的時間欄位。"""
+        _, findings = apply_extractors(_RSS, "application/xml", {
+            "a": "xml:channel/lastBuildDate", "b": "xml:channel/pubDate",
+        })
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND", "FIELD_NOT_FOUND"])
+
+    def test_date_normalization_leaves_rfc822_alone(self):
+        """pubDate 是 RFC 822 字串，正規化不得把它折成數字。"""
+        fields, _ = apply_extractors(_RSS, "application/xml", {"d": "xml:channel/item/pubDate"})
+        self.assertEqual(fields["d"]["value_normalized"], "Mon, 24 Aug 2026 14:00:00 EST")
 
     def test_regex_on_the_same_feed_would_grab_the_channel_title(self):
         """釘住換掉 regex 的理由：同一份 feed 用 regex 會拿到頻道標題。"""
@@ -336,6 +361,8 @@ class SourceProfileLoadingTest(unittest.TestCase):
     def test_fed_press_profile_is_wired_for_xml(self):
         profile = load_source_profile("fed-press")
         self.assertEqual(profile["extract"]["latest_title"], "xml:channel/item/title")
+        self.assertEqual(profile["extract"]["latest_pub_date"], "xml:channel/item/pubDate")
+        self.assertNotIn("updated_at", profile["extract"])
         self.assertEqual(profile["compare_key"], ["latest_link"])
         self.assertTrue(profile["url"].startswith("https://"))
 
