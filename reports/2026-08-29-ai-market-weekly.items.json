@@ -1,0 +1,83 @@
+[
+  {
+    "title": "NVIDIA 2Q FY27 (quarter ended 2026-07-26): revenue US$96.2B, Data Center US$89.0B; Q3 guide US$108B; gross margin path cut on memory costs",
+    "source_url": "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-Financial-Results-for-Second-Quarter-Fiscal-2027/default.aspx",
+    "source_tier": 1,
+    "event_type": "market_move",
+    "regions": [
+      "US",
+      "TW",
+      "KR"
+    ],
+    "industries": [
+      "semiconductor",
+      "ai_server"
+    ],
+    "taiwan_segments": [
+      "AI 晶片與模組",
+      "晶圓代工",
+      "封裝測試"
+    ],
+    "impact_direction": "估值重估",
+    "facts": "營收 962 億美元（季增 18%、年增 106%），資料中心 890 億美元（年增 117%），毛利率 75.0%；下季指引 1,080 億美元正負 2%，毛利率指引約 74%，並預告 FY27 第四季落到 71-72% 谷底、FY28 回到 72-73%。公司另給出 FY28 營收年增約 70% 的年度級展望。原文（IR 新聞稿／SEC 8-K）本 session 無法直讀，數字取自三個以上獨立轉述來源交叉一致者。",
+    "views": "財務長 Colette Kress 稱記憶體正處於極端定價環境、漲幅超出先前模型且明年續揚（公司說法）；執行長黃仁勳稱整條供應鏈都吃緊、大家都在滿載跑，並稱需求遠高於 70%、但供給只允許他有把握交付 70%（公司說法）。部分媒體把 70% 年度展望讀成對 AI 泡沫與循環融資質疑的回應（媒體觀點，非公司語言）。",
+    "investment_angle": "本季真正的新資訊不是成長率，是成長率的定義權從需求端移到供給端，且毛利率下修的原因寫明來自投入成本而非售價競爭。鏈段含義：先進製程與先進封裝屬於被鎖定的稀缺供給側，記憶體屬於議價力上移側，下游組裝屬於成本轉嫁能力受檢驗側。",
+    "collaboration_angle": "需求方要的是有把握的交期而非最低報價，供給吃緊時長約與預付成為取得順位的門票；能提出產能保留與料件鎖價方案的夥伴，談判位置優於單純比價。",
+    "next_signal": "FY27 第三季實際毛利率是否落在 74% 附近、第四季是否真的見到 71-72% 谷底；以及公司對 FY28 售價調整的說法是否兌現。",
+    "so_what": "成長率的定義權從需求端移到供給端：公司自己把上限講成供給決定的，同時把毛利率下修寫成投入成本而非售價競爭——AI 的稀缺點正在從算力本身移到餵養算力的料件。"
+  },
+  {
+    "title": "AWS and NVIDIA to deploy 2 million additional GPUs in 2027-2028; first Vera CPU server delivered",
+    "source_url": "https://press.aboutamazon.com/aws/2026/8/aws-and-nvidia-to-deliver-2-million-additional-gpus-and-next-generation-infrastructure-for-agentic-and-physical-ai",
+    "source_tier": 1,
+    "event_type": "ma_partnership",
+    "regions": [
+      "US"
+    ],
+    "industries": [
+      "ai_server",
+      "semiconductor"
+    ],
+    "taiwan_segments": [
+      "伺服器 ODM",
+      "機櫃與整機整合",
+      "散熱",
+      "電源",
+      "網通與交換器"
+    ],
+    "impact_direction": "利多",
+    "facts": "2026-08-26 雙方宣布 2027-2028 年於 AWS 全球基礎設施加碼部署 200 萬顆 Blackwell Ultra、Rubin 與 Rubin Ultra GPU；此前於 GTC 2026 宣布的百萬顆以上計畫因需求超出預期而提前用罄。AWS 已收到首批 Vera CPU 伺服器與 Vera Rubin GPU。原文（Amazon 新聞室）本 session 無法直讀，內容取自多來源交叉一致者。",
+    "views": "媒體多把此案讀成超大規模業者未因放緩疑慮縮手的證據（媒體觀點）；雙方新聞稿本身未給金額，也未拆分機櫃形態與交付節奏（公司未揭露）。",
+    "investment_angle": "訂單能見度被推到兩年後，是排程確定性的變化而非單季需求的變化；鏈段含義集中在機櫃級整合、散熱與電源這幾段——GPU 數量翻倍不等於這些段的營收翻倍，關鍵是每顆 GPU 的機櫃含量與液冷滲透率。",
+    "collaboration_angle": "以年度為單位的部署節奏意味著認證與產能保留要提前一年談；Vera CPU 進入 AWS 代表 CPU 側也開機，網通與整機整合的合作窗口跟著往前挪。",
+    "next_signal": "後續是否揭露機櫃形態與液冷比例；其他超大規模業者是否在下季法說跟進類似的年度級部署承諾。",
+    "so_what": "需求端把不確定性往前買斷：訂單能見度被鎖到 2027-2028，排程確定性取代價格成為這一輪的主要籌碼，機櫃級整合與熱電兩段的規劃週期跟著拉長一年。"
+  },
+  {
+    "title": "Memory cost inflation becomes the chain-wide pricing variable: NVIDIA supply commitments jump to US$279B; TrendForce sees 3Q26 conventional DRAM contract prices +13-18% QoQ",
+    "source_url": "https://www.trendforce.com/news/2026/08/27/news-nvidias-supply-commitments-soar-to-279b-as-memory-costs-surge-new-nvhbm-boosts-bandwidth-30-cuts-power-15/",
+    "source_tier": 2,
+    "event_type": "capacity_shift",
+    "regions": [
+      "US",
+      "KR",
+      "TW"
+    ],
+    "industries": [
+      "semiconductor",
+      "ai_server"
+    ],
+    "taiwan_segments": [
+      "記憶體",
+      "伺服器 ODM",
+      "機櫃與整機整合"
+    ],
+    "impact_direction": "估值重估",
+    "facts": "NVIDIA 供給與產能承諾自上季 1,190 億美元跳升至 2,790 億美元，主因提前鎖定記憶體採購；同時發表自訂 NVHBM，稱頻寬提升最多 30%、HBM 功耗降 15%。TrendForce 先前預估 3Q26 傳統 DRAM 合約價季增 13-18%、NAND 季增 10-15%，原廠產能持續向伺服器與 HBM 傾斜。",
+    "views": "TrendForce 認為原廠議價力來自庫存偏低與 HBM 排擠效應（研究機構觀點）；中文財經內容指 8 月中旬現貨成交轉淡、漲勢可能先轉為高檔震盪（第三層，僅作情緒樣本）；DIGITIMES 指 ODM 以客供料方式打毛利保衛戰（第三層產業媒體）。",
+    "investment_angle": "同一筆成本在鏈上是兩個方向：記憶體段議價力上移，組裝與整機段的毛利被壓。這一格的判讀重點不是誰漲價，是誰有能力把漲價寫進合約——客供料的普及本身就說明下游議價力不足，只好把料件風險還給客戶。",
+    "collaboration_angle": "料件鎖價與客供料安排正在變成合作條件的一部分；能提供料件風險承擔方案或替代料驗證能力的夥伴，切入點比報價低更有效。採購端則要把記憶體漲幅寫進長約條款而非事後追價。",
+    "next_signal": "TrendForce 下一期合約價方向是否確認由漲轉平；NVHBM 是否出現正式量產與供應商配置的公開說明；台灣組裝端法說是否量化客供料占比。",
+    "so_what": "同一波記憶體漲價在鏈上分成兩個方向：上游議價力上移、下游用客供料把料件風險還給客戶。價值沿鏈重新分配，而不是整鏈一起受惠。"
+  }
+]
