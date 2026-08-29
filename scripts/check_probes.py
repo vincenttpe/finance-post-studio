@@ -9,7 +9,8 @@
 用法：
     python3 check_probes.py                # 抓新聞（fetch_trends news 來源）比對 pending 題
     python3 check_probes.py --titles-file titles.txt   # 離線：一行一標題（測試/自備清單）
-回傳碼：0=無觸發；2=有觸發（供腳本化串接，不是錯誤）。
+回傳碼：0=無觸發；2=有觸發（供腳本化串接，不是錯誤）；3=未取得任何標題
+（政策擋住或來源回空）——此時「無觸發」不成立，不可當成掃過了。
 """
 
 from __future__ import annotations
@@ -72,6 +73,26 @@ def main(argv: list[str]) -> int:
             titles = [ln.strip() for ln in fh if ln.strip()]
     else:
         titles = _fetch_titles(args.timeout)
+
+    # 抓不到標題時「無觸發」是假的安心：沒掃到不等於沒訊號。政策擋住與今天沒新聞
+    # 是兩件事，回傳碼也分開（3 vs 0），別讓 backlog 監測靜靜地空轉。
+    if not titles:
+        from fetch_trends import BLOCKED_HOSTS
+
+        if BLOCKED_HOSTS:
+            hosts = "、".join(sorted(BLOCKED_HOSTS))
+            print(
+                f"未取得任何標題：出口網路政策拒絕了全部來源（{hosts}）。"
+                "本次未做觸發比對——這不是「無觸發」。"
+                "請放寬環境網路政策，或改用 --titles-file 提供標題清單。",
+                file=sys.stderr,
+            )
+            return 3
+        print(
+            "未取得任何標題（來源可達但回空）。本次未做觸發比對，不等於無觸發。",
+            file=sys.stderr,
+        )
+        return 3
 
     hits = match_probes(pending, titles)
     print(f"pending {len(pending)} 題 × 標題 {len(titles)} 則", file=sys.stderr)

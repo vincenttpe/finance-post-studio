@@ -69,3 +69,41 @@ class TestLoadBacklog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEmptyTitlesIsNotAllClear(unittest.TestCase):
+    """抓不到標題時回 3，不可回 0——「沒掃到」和「掃過了沒命中」是兩件事。"""
+
+    def _backlog(self) -> str:
+        fh = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+        fh.write(json.dumps(_probe(), ensure_ascii=False) + "\n")
+        fh.close()
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
+
+    def _run_with_titles(self, titles: list[str], blocked: dict[str, str]) -> int:
+        import check_probes as cp
+        import fetch_trends as ft
+
+        saved_fetch, saved_blocked = cp._fetch_titles, dict(ft.BLOCKED_HOSTS)
+        cp._fetch_titles = lambda timeout: list(titles)
+        ft.BLOCKED_HOSTS.clear()
+        ft.BLOCKED_HOSTS.update(blocked)
+        try:
+            return cp.main(["--backlog", self._backlog()])
+        finally:
+            cp._fetch_titles = saved_fetch
+            ft.BLOCKED_HOSTS.clear()
+            ft.BLOCKED_HOSTS.update(saved_blocked)
+
+    def test_policy_blocked_returns_3(self):
+        self.assertEqual(self._run_with_titles([], {"www.cnbc.com": "CONNECT 403"}), 3)
+
+    def test_empty_without_block_also_returns_3(self):
+        self.assertEqual(self._run_with_titles([], {}), 3)
+
+    def test_titles_present_no_hit_still_returns_0(self):
+        self.assertEqual(self._run_with_titles(["Unrelated headline"], {}), 0)
+
+    def test_titles_present_with_hit_returns_2(self):
+        self.assertEqual(self._run_with_titles(["Global labor shortage deepens"], {}), 2)

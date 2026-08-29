@@ -15,6 +15,10 @@
     python3 fetch_trends.py --source hn --query "stock market"
     python3 fetch_trends.py --source reddit              # 財經 subreddit（best-effort）
     python3 fetch_trends.py --source all --top 20
+    python3 fetch_trends.py --titles-file titles.txt    # 離線：不外連，改讀本機標題清單
+
+回傳碼：0=有結果；1=來源可達但無符合結果；3=出口網路政策拒絕了全部來源
+（3 與 1 分開，是為了讓「政策擋住」不被誤讀成「今天沒新聞」——兩者的下一步不同）。
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -143,13 +148,49 @@ class Topic:
         return self.score + self.num_comments * 2
 
 
+# 出口代理的政策拒絕（CONNECT 被閘道回 403/407）與「來源自己擋你」是兩件事，
+# 補救動作完全不同：前者要改環境的網路政策，後者換 UA/來源或等限流解除。
+# 混在同一句「可能是無網路、feed 失效或來源限流」裡，等於把可行動的診斷洗掉。
+_TUNNEL_DENIED = re.compile(r"[Tt]unnel connection failed:\s*(403|407)")
+# 被政策擋掉的主機（module 級累積，供 main() 收斂成一段可行動的訊息）。
+BLOCKED_HOSTS: dict[str, str] = {}
+
+
+def _host(url: str) -> str:
+    return urllib.parse.urlsplit(url).hostname or url
+
+
+def _classify_fetch_error(url: str, exc: BaseException) -> tuple[str, str]:
+    """把抓取失敗分成 policy / site / network 三類，回傳（類別，人話原因）。
+
+    policy 判定只認兩個確定訊號：CONNECT 通道被回 403/407，或代理直接回 407。
+    純 http:// 走的是非 CONNECT 路徑，代理會自己答，故 http 的 403 也算 policy 疑似；
+    https 的 403 是通道已建立後由來源回的，屬 site。判不準的一律歸 network，
+    不亂扣政策帽子。
+    """
+    proxied = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"))
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code == 407 or (exc.code == 403 and proxied and url.startswith("http://")):
+            return "policy", f"代理回 {exc.code}（非 CONNECT 路徑，疑似出口政策拒絕）"
+        return "site", f"來源回 HTTP {exc.code}"
+    reason = str(getattr(exc, "reason", exc))
+    if _TUNNEL_DENIED.search(reason) or _TUNNEL_DENIED.search(str(exc)):
+        return "policy", "CONNECT 被閘道回 403/407（出口政策拒絕）"
+    return "network", reason
+
+
 def _http_get(url: str, timeout: float) -> bytes | None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        print(f"  ! 來源略過：{url} → {exc}", file=sys.stderr)
+        kind, reason = _classify_fetch_error(url, exc)
+        if kind == "policy":
+            BLOCKED_HOSTS.setdefault(_host(url), reason)
+            print(f"  ! 政策拒絕：{_host(url)} → {reason}", file=sys.stderr)
+        else:
+            print(f"  ! 來源略過：{url} → {reason}", file=sys.stderr)
         return None
 
 
@@ -285,8 +326,45 @@ def fetch_subreddit(sub: str, limit: int, timeout: float) -> list[Topic]:
     return topics
 
 
+def load_titles_file(path: str) -> list[Topic]:
+    """離線標題清單 → Topic（一行一則，可用 tab 或空白後接 URL）。
+
+    出口被政策擋住時，選題不必停擺：標題可由別的通道取得（搜尋工具、人工貼上），
+    再走同一條過濾/排序/去重管線。這是降級模式，不是繞過——它不發任何外連請求，
+    且來源層級由使用者自己認列（多數為第三層）。
+    """
+    topics: list[Topic] = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            title, _, url = line.partition("\t")
+            if not url:
+                # 沒有 tab 時，允許「標題 <空白> http...」的寬鬆寫法。
+                match = re.search(r"\s+(https?://\S+)$", line)
+                if match:
+                    title, url = line[: match.start()], match.group(1)
+            title = title.strip()
+            url = url.strip()
+            if not title:
+                continue
+            topics.append(
+                Topic(
+                    source="TitlesFile",
+                    title=title,
+                    url=url or "（未提供原文連結）",
+                    discussion_url=url or "（未提供原文連結）",
+                    kind="news",
+                )
+            )
+    return topics
+
+
 def collect(args: argparse.Namespace) -> list[Topic]:
     topics: list[Topic] = []
+    if args.titles_file:
+        return load_titles_file(args.titles_file)
     if args.source in ("news", "all"):
         topics.extend(fetch_all_news(args.timeout))
     if args.source in ("hn", "all"):
@@ -355,6 +433,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--limit", type=int, default=20, help="每個討論來源抓幾筆（預設 20）")
     parser.add_argument("--top", type=int, default=15, help="最後列出幾筆（預設 15）")
     parser.add_argument("--timeout", type=float, default=12.0, help="單次請求逾時秒數")
+    parser.add_argument(
+        "--titles-file",
+        help="離線模式：改讀本機標題清單（一行一則，可 tab 接 URL），不發任何外連請求。"
+        "出口被網路政策擋住時用，讓選題流程仍可進行。",
+    )
     return parser.parse_args(argv)
 
 
@@ -400,6 +483,26 @@ def _print_discussion(items: list[Topic], top: int) -> None:
         print()
 
 
+def _empty_result_message(args: argparse.Namespace) -> str:
+    """空清單的診斷訊息——先講是哪一類失敗，再講對應的下一步。"""
+    if not BLOCKED_HOSTS:
+        return (
+            "沒有抓到任何話題（來源可達，但沒有符合條件的結果，或 feed 當下為空）。"
+            "可放寬 --query/--preset、改用 --source hn，或直接給我主題；不要編造行情數字。"
+        )
+    hosts = "、".join(sorted(BLOCKED_HOSTS))
+    return (
+        f"出口網路政策拒絕了本次全部來源（CONNECT 403/407）：{hosts}。\n"
+        "這不是 feed 失效，也不是限流，重試不會好——本 session 的環境只放行開發用網域"
+        "（GitHub、套件庫），內容網站一律擋。三個可行的下一步：\n"
+        "  1. 請環境擁有者放寬網路政策，或把上列網域加進允許清單"
+        "（Claude Code on the web 的 environment 設定）。\n"
+        "  2. 用離線模式讓選題繼續：--titles-file <清單檔>（一行一則標題，可 tab 接 URL）。\n"
+        "  3. 直接給我主題。\n"
+        "不要繞過政策，也不要編造行情數字；用離線模式時，來源層級一律自行認列。"
+    )
+
+
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
 
@@ -418,13 +521,8 @@ def main(argv: list[str]) -> int:
     topics = _dedupe(topics)
 
     if not topics:
-        print(
-            "沒有抓到任何話題（可能是無網路、feed 失效或來源限流）。"
-            "可改用 --source hn --query \"stock market\"，或直接給我主題；"
-            "不要編造行情數字。",
-            file=sys.stderr,
-        )
-        return 1
+        print(_empty_result_message(args), file=sys.stderr)
+        return 3 if BLOCKED_HOSTS else 1
 
     news = [t for t in topics if t.kind == "news"]
     disc = [t for t in topics if t.kind == "discussion"]
