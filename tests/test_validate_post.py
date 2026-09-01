@@ -11,7 +11,7 @@ from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-from validate_post import analyze, main  # noqa: E402
+from validate_post import _REMEDIES, analyze, main  # noqa: E402
 
 
 def _codes(text, **kw):
@@ -30,6 +30,15 @@ def _run_main(text, *flags):
             fh.write(text)
         with contextlib.redirect_stderr(io.StringIO()):
             return main([path, *flags])
+
+
+def _run_main_capturing(text, _err):
+    """跑 main() 但**不**吞 stderr（呼叫端已用 redirect_stderr 接住）。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "draft.txt")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return main([path])
 
 
 CLEAN = "市場一週大起大落，最難分辨的是訊號還是雜訊。（個人觀察，非投資建議）"
@@ -443,3 +452,59 @@ class TestNumberWithoutSourceWarn(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRemedies(unittest.TestCase):
+    """訊息說「哪裡錯」不夠，要說「怎麼修」。
+
+    為什麼這組存在（docs/QUALITY_GATES_AUDIT.md，回饋訊號品質）：
+    `[FATAL] PUNCT: 半形標點 ','` 告訴你哪裡錯，卻沒說正解是跑
+    `normalize_punctuation.py`——而 SKILL.md 步驟 5 **明文禁止手改標點**
+    （「呈現給使用者的是腳本輸出、不是自己手打的版本」）。
+    只報「有個半形逗號」會把人推向那個被禁止的做法：訊號把人帶錯方向，
+    比沒有訊號更糟。
+    """
+
+    def test_every_emitted_code_has_a_remedy(self):
+        """新增檢查碼 MUST 同時給修法——這條是完整性棘輪。
+
+        從 **原始碼** 抽出所有 `Finding(<severity>, <code>` 的字面量，而不是
+        從測試觀察到的碼推回去（那會循環論證：沒被測到的碼也不會被這裡抓到）。
+        """
+        import re
+        src = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "scripts", "validate_post.py",
+        )
+        with open(src, encoding="utf-8") as fh:
+            text = fh.read()
+        emitted = set(re.findall(r'Finding\(\s*"[A-Z]+"\s*,\s*"([A-Z_]+)"', text))
+        self.assertTrue(emitted, "沒抽到任何碼——正則與原始碼形態脫節了")
+        missing = sorted(emitted - set(_REMEDIES))
+        self.assertEqual(missing, [], f"這些碼沒有對應修法：{missing}")
+
+    def test_output_carries_the_remedy_for_a_hit_code(self):
+        text = "市場今天很熱,但值得想一想。（非投資建議）"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            main_rc = _run_main_capturing(text, err)
+        self.assertEqual(main_rc, 1)
+        out = err.getvalue()
+        self.assertIn("下一步：", out)
+        self.assertIn("normalize_punctuation.py", out)
+
+    def test_only_hit_codes_are_listed(self):
+        # 對照組：全部碼都印出來也會讓上一條通過，但那是雜訊不是訊號
+        text = "市場今天很熱,但值得想一想。（非投資建議）"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            _run_main_capturing(text, err)
+        out = err.getvalue()
+        self.assertNotIn("MISSING_PLATFORM:", out)
+        self.assertNotIn("THREADS_LEN:", out)
+
+    def test_clean_draft_prints_no_next_steps(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            _run_main_capturing(CLEAN, err)
+        self.assertNotIn("下一步：", err.getvalue())

@@ -98,6 +98,26 @@ _QUANT_SAMPLE_LIMIT = 3  # 訊息裡最多列幾個數字，避免長文洗版
 _HASHTAG = re.compile(r"(?<![#\w])#(?=\w)")
 _THREADS_SINGLE_LIMIT = 500  # Threads 單則字元上限（post-formats.md）
 
+# 每個碼對應的下一步。**訊息說「哪裡錯」不夠，要說「怎麼修」**——尤其 PUNCT：
+# 半形標點的正解是跑 normalize_punctuation.py，而 SKILL.md 步驟 5 明文禁止手改
+# （「呈現給使用者的是腳本輸出、不是自己手打的版本」）。只報「有個半形逗號」
+# 會把人推向那個被禁止的做法，等於訊號把人帶錯方向。
+_REMEDIES: dict[str, str] = {
+    "PUNCT": "跑 `python3 scripts/normalize_punctuation.py <檔>`——**不要手改**（SKILL.md 步驟 5）",
+    "PUNCT_QUOTE": "半形引號改「」、中文間連字號改全形；開閉配對需人確認",
+    "EMOJI": "直接刪除。零 emoji 是 tone-of-voice 絕對禁區，不是風格偏好",
+    "ARROW": "把箭頭改寫成連接詞（「導致」「進而」），不要用符號代替語句",
+    "MISSING_PLATFORM": "bundle 模式需三版皆在，標題格式為 `## LinkedIn 版` / `## Facebook 版` / `## Threads 版`",
+    "NO_DISCLAIMER": "每一版各補一句低調免責（如「非投資建議」「個人觀察」）",
+    "HYPE": "改寫該句：喊單／保證是 writer 本人語氣即違規，轉述他人要標明出處",
+    "BULLET": "貼文主體改回散文。條列只允許出現在「素材拆解」meta 區塊",
+    "NO_TIER": "每則選讀標來源層級（第一／二／三層），見 references/source-critique.md",
+    "NUM_NO_SOURCE": "補第一手來源，或把數字改成定性描述",
+    "CTA": "人判：若是自身建議則刪除；若是引述／批判性提及則可保留",
+    "HASHTAG": "LinkedIn 上限 0-2 個，其餘平台不堆砌",
+    "THREADS_LEN": "濃縮該則，或拆成接龍",
+}
+
 
 def _mask_self_check(text: str) -> str:
     """把自我檢查行換成等長空白，保留 index 對位。"""
@@ -310,6 +330,14 @@ def main(argv: list[str]) -> int:
         f"（FATAL 必修；WARN 建議檢視；INFO 需人判語意）",
         file=sys.stderr,
     )
+
+    # 只印本次真的命中的碼，依原始順序去重——把「哪裡錯」補上「怎麼修」。
+    hit_codes = list(dict.fromkeys(f.code for f in findings))
+    if any(code in _REMEDIES for code in hit_codes):
+        print("\n下一步：", file=sys.stderr)
+        for code in hit_codes:
+            if code in _REMEDIES:
+                print(f"  {code}: {_REMEDIES[code]}", file=sys.stderr)
     return 1 if fatal else 0
 
 
