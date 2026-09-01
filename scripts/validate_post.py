@@ -4,7 +4,8 @@
 分層設計（呼應主專案「硬規則用 code、語意模糊的留 advisory」）：
   - FATAL（exit 1）：高信度、近零 FP —— emoji、箭頭符號、鄰接中文的半形標點殘留。
   - WARN（不擋）：強訊號喊單／保證字眼（必漲/穩賺/保證報酬…）、缺「非投資建議」免責、
-    半形引號/中文間連字號（配對需人判）、條列行作為主體、導讀/週報選讀節缺來源層級標註。
+    半形引號/中文間連字號（配對需人判）、條列行作為主體、導讀/週報選讀節缺來源層級標註、
+    寫了具體數字卻無出處標註。
   - INFO（不擋）：買賣指令類關鍵字（買進/賣出/加碼…）—— 有 FP 風險（可能是批判性引用），
     只印出上下文供人判斷語意，不自動判定違規；hashtag 超量、Threads 單則超長。
 
@@ -76,6 +77,24 @@ _CURATION_MARKERS = ("本期選讀", "本週三大訊號", "重點數字")
 # 來源層級標註 token（source-critique.md 三層分級；產品差異化的核心紀律）。
 _TIER_TOKENS = ("第一層", "第二層", "第三層")
 # hashtag：# 後接文字、前面不是 # 或文字（排除 markdown 標題與 C# 類詞）。
+# 具體數字（SKILL.md 步驟 2「數字來源門檻」與導讀步驟 1「數字 MUST 追到第一層」）。
+# 刻意**只**認「數值 + 金融單位」，不認裸數字——裸數字在貼文裡多半是年份、月份、
+# 股票代號、序數，全部收進來會讓這條檢查變成雜訊產生器。漏抓（FN）在此優於誤報（FP）：
+# 這是 advisory，訊號被稀釋就等於沒有。
+_QUANT = re.compile(
+    r"(?<![\w.])\d+(?:[.,]\d+)*\s*"
+    r"(?:%|％|個百分點|倍|元|美元|美金|日圓|人民幣|點|億|兆|萬|bps|BPS)"
+)
+# 來源可溯的訊號。任一出現即抑制 NUM_NO_SOURCE——本檢查驗的是「有沒有交代出處」
+# 這個**必要條件**，不驗出處是否為真（後者需外部查證，無法碼化）。
+# 清單刻意寬鬆：抑制訊號放寬 = 少報，符合上面「FN 優於 FP」的取捨。
+_ATTRIBUTION = (
+    *("第一層", "第二層", "第三層"),
+    "財報", "法說", "新聞稿", "官方", "公告", "年報", "季報", "IR",
+    "根據", "據報", "引述", "報導", "指出", "數據來自", "資料來源", "統計",
+)
+_QUANT_SAMPLE_LIMIT = 3  # 訊息裡最多列幾個數字，避免長文洗版
+
 _HASHTAG = re.compile(r"(?<![#\w])#(?=\w)")
 _THREADS_SINGLE_LIMIT = 500  # Threads 單則字元上限（post-formats.md）
 
@@ -199,6 +218,24 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     if any(m in text for m in _CURATION_MARKERS) and not any(t in text for t in _TIER_TOKENS):
         findings.append(
             Finding("WARN", "NO_TIER", "偵測到導讀/週報選讀節，但全文未見來源層級標註（第一/二/三層）")
+        )
+
+    # WARN: 寫了具體數字卻沒交代來源（SKILL.md 步驟 2 / 導讀步驟 1 的機械化必要條件）。
+    # 為什麼需要這條：NO_TIER 只在偵測到「本期選讀」等**策展標記**時才觸發，
+    # 一般貼文直接寫死漲跌幅、點位、估值時完全不檢查——而那正是本 skill
+    # 唯一會造成真實傷害的失效（假數字發到 LinkedIn，代價不對稱）。
+    # 本條**不驗證數字為真**（需外部查證），只驗「有數字就要有出處」這個必要條件。
+    quants = [m.group().strip() for m in _QUANT.finditer(text)]
+    if quants and not any(tok in text for tok in _ATTRIBUTION):
+        shown = "、".join(dict.fromkeys(quants))
+        if len(dict.fromkeys(quants)) > _QUANT_SAMPLE_LIMIT:
+            shown = "、".join(list(dict.fromkeys(quants))[:_QUANT_SAMPLE_LIMIT]) + " 等"
+        findings.append(
+            Finding(
+                "WARN", "NUM_NO_SOURCE",
+                f"貼文寫了具體數字（{shown}）但全文未見來源層級或出處標註"
+                "——請補第一手來源，或改為定性描述",
+            )
         )
 
     # WARN: 半形引號/中文間連字號（該用「」/全形，開閉配對需人判故不 FATAL）
