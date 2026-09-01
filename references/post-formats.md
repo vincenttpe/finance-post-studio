@@ -87,7 +87,9 @@
   - Kay：至少一處問過「這在服務誰／對實體經濟造福什麼」
   - Rosling：數據壓過戲劇——標題誇大已攔截、未販賣急迫感
 - **判讀流程（MUST）**：選 3~5 則 → 逐則讀原文查證 → 每則產出事件判讀 JSON →
-  `python3 scripts/validate_intel.py items.json --archive`（FATAL 必修；封存到 `data/intel_log.jsonl` 供跨期追蹤）→ 成文。
+  `python3 scripts/validate_intel.py items.json --archive`（FATAL 必修；封存到 `data/intel_log.jsonl` 供跨期追蹤）→
+  `python3 scripts/fetch_evidence.py --check-intel items.json`（每則須有 status=OK 的證據紀錄，
+  且宣告的 source_tier 與網域登錄表推導一致；FATAL 必修）→ 成文。
 - **文體/長度**：主體純散文段落，約 1200~1800 字；其餘護欄（零 emoji/箭頭/條列/喊單、免責雙句、
   normalize＋validate_post 單檔）與導讀體相同。
 - **節奏**：手動出刊（使用者說「出一期」才出）；跑穩三期後再評估排程自動化。

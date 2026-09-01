@@ -1,0 +1,663 @@
+#!/usr/bin/env python3
+"""fetch_evidence 回歸測試：層級推導、擷取失敗判定、引文查核與證據交叉比對。"""
+
+import hashlib
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+
+from fetch_evidence import (  # noqa: E402
+    DEFAULT_TIER,
+    Fetched,
+    apply_extractors,
+    list_source_profiles,
+    load_companies,
+    load_source_profile,
+    load_tier_suffixes,
+    looks_like_js_shell,
+    build_context_key,
+    fields_digest,
+    normalize_value,
+    build_record,
+    classify_failure,
+    cross_check_intel,
+    derive_tier,
+    load_tier_registry,
+    save_record,
+    verify_quote,
+    verify_record,
+)
+
+_HTML = (
+    b"<html><head><style>.p{color:red}</style></head><body>"
+    b"<h1>Product 123</h1><p id='price'>\xe5\xbb\xba\xe8\xad\xb0\xe5\x94\xae\xe5\x83\xb9\xef\xbc\x9a"
+    b"NT$16,800</p>" + b"<p>filler</p>" * 60 + b"</body></html>"
+)
+
+
+def _ok(url: str = "https://www.cnbc.com/item/123") -> Fetched:
+    return Fetched(url, url, 200, _HTML, "text/html; charset=utf-8")
+
+
+class TierDerivationTest(unittest.TestCase):
+    def test_registry_ships_with_repo(self):
+        registry = load_tier_registry()
+        self.assertEqual(registry["federalreserve.gov"], 1)
+        self.assertEqual(registry["menlovc.com"], 2)
+        self.assertEqual(registry["cnbc.com"], 3)
+
+    def test_subdomain_inherits_registered_parent(self):
+        tier, reason = derive_tier("https://www.federalreserve.gov/feeds/x.xml", load_tier_registry())
+        self.assertEqual(tier, 1)
+        self.assertIn("federalreserve.gov", reason)
+
+    def test_unregistered_domain_falls_to_worst_case(self):
+        tier, reason = derive_tier("https://some-random-blog.example/post", {})
+        self.assertEqual(tier, DEFAULT_TIER)
+        self.assertIn("未登錄", reason)
+
+    def test_longest_match_wins(self):
+        registry = {"example.com": 3, "ir.example.com": 1}
+        self.assertEqual(derive_tier("https://ir.example.com/a", registry)[0], 1)
+        self.assertEqual(derive_tier("https://news.example.com/a", registry)[0], 3)
+
+
+class FailureClassificationTest(unittest.TestCase):
+    def test_status_codes(self):
+        self.assertEqual(classify_failure(403, "https://a/b", _HTML), "HTTP_FORBIDDEN")
+        self.assertEqual(classify_failure(429, "https://a/b", _HTML), "RATE_LIMITED")
+        self.assertEqual(classify_failure(500, "https://a/b", _HTML), "HTTP_ERROR")
+
+    def test_login_redirect_is_failure_not_data(self):
+        self.assertEqual(classify_failure(200, "https://a/login?next=/x", _HTML), "LOGIN_REDIRECT")
+
+    def test_challenge_page(self):
+        body = b"<html><body>Please verify you are human</body></html>" + b"x" * 600
+        self.assertEqual(classify_failure(200, "https://a/b", body, "text/html"), "CHALLENGE_PAGE")
+
+    def test_short_body(self):
+        self.assertEqual(classify_failure(200, "https://a/b", b"<html>hi</html>"), "TOO_SHORT")
+
+    def test_good_page_passes(self):
+        self.assertIsNone(classify_failure(200, "https://a/b", _HTML, "text/html"))
+
+
+class QuoteVerificationTest(unittest.TestCase):
+    def test_quote_found_through_html_tags(self):
+        self.assertTrue(verify_quote(_HTML, "建議售價：NT$16,800", "text/html"))
+
+    def test_absent_quote_rejected(self):
+        self.assertFalse(verify_quote(_HTML, "建議售價：NT$99,999", "text/html"))
+
+    def test_empty_quote_rejected(self):
+        self.assertFalse(verify_quote(_HTML, "   ", "text/html"))
+
+
+class RecordBuildingTest(unittest.TestCase):
+    def test_failed_fetch_carries_no_fields(self):
+        fetched = Fetched("https://a/b", "https://a/b", 403, b"denied")
+        fetched.failure = "HTTP_FORBIDDEN"
+        record, _ = build_record(fetched, source_id="a", registry={}, fields={"price": "1"})
+        self.assertEqual(record["status"], "FETCH_FAILED")
+        self.assertNotIn("fields", record)
+        self.assertNotIn("evidence", record)
+
+    def test_unverifiable_quote_blocks_fields(self):
+        record, findings = build_record(
+            _ok(), source_id="cnbc", registry=load_tier_registry(),
+            fields={"price_twd": "16800"}, quotes={"price_twd": "NT$99,999"},
+        )
+        self.assertEqual(record["status"], "UNVERIFIED")
+        self.assertNotIn("fields", record)
+        self.assertTrue(any(f.code == "QUOTE_NOT_FOUND" for f in findings))
+
+    def test_verified_quote_produces_evidence_and_hash(self):
+        record, findings = build_record(
+            _ok(), source_id="cnbc", registry=load_tier_registry(),
+            fields={"price_twd": "16800"}, quotes={"price_twd": "建議售價：NT$16,800"},
+            retrieved_at="2026-08-24T12:50:00+08:00",
+        )
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual(record["content_sha256"], hashlib.sha256(_HTML).hexdigest())
+        self.assertEqual(record["evidence"][0]["field"], "price_twd")
+        self.assertEqual(record["retrieved_at"], "2026-08-24T12:50:00+08:00")
+        # 第三層來源帶欄位要出 WARN，但不擋。
+        self.assertTrue(any(f.code == "TIER3_FIELDS" for f in findings))
+        self.assertFalse(any(f.severity == "FATAL" for f in findings))
+
+    def test_tier_is_derived_not_declared(self):
+        record, _ = build_record(_ok("https://menlovc.com/x"), source_id="m",
+                                 registry=load_tier_registry())
+        self.assertEqual(record["source_tier"], 2)
+
+
+class SnapshotRoundTripTest(unittest.TestCase):
+    def test_verify_record_detects_tampered_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _ = build_record(
+                _ok(), source_id="cnbc", registry=load_tier_registry(),
+                quotes={"price_twd": "建議售價：NT$16,800"},
+            )
+            record_path, snapshot_path = save_record(
+                record, _HTML, evidence_dir=os.path.join(tmp, "e"),
+                snapshot_dir=os.path.join(tmp, "s"),
+            )
+            self.assertEqual(verify_record(record_path), [])
+            with open(snapshot_path, "wb") as fh:
+                fh.write(b"<html>tampered</html>")
+            codes = {f.code for f in verify_record(record_path)}
+            self.assertIn("HASH_MISMATCH", codes)
+            self.assertIn("QUOTE_NOT_FOUND", codes)
+
+
+class CrossCheckTest(unittest.TestCase):
+    def test_missing_evidence_is_fatal(self):
+        findings = cross_check_intel([{"source_url": "https://a/b", "source_tier": 3}], [])
+        self.assertEqual([f.code for f in findings], ["NO_EVIDENCE"])
+
+    def test_failed_evidence_cannot_back_an_item(self):
+        records = [{"url": "https://a/b", "status": "FETCH_FAILED", "failure": "HTTP_FORBIDDEN"}]
+        findings = cross_check_intel([{"source_url": "https://a/b", "source_tier": 3}], records)
+        self.assertEqual([f.code for f in findings], ["EVIDENCE_NOT_OK"])
+
+    def test_declared_tier_must_match_derived(self):
+        records = [{"url": "https://a/b", "status": "OK", "source_tier": 3}]
+        findings = cross_check_intel([{"source_url": "https://a/b", "source_tier": 1}], records)
+        self.assertEqual([f.code for f in findings], ["TIER_MISMATCH"])
+
+    def test_matching_item_passes(self):
+        records = [{"url": "https://a/b", "status": "OK", "source_tier": 2}]
+        self.assertEqual(cross_check_intel([{"source_url": "https://a/b", "source_tier": 2}], records), [])
+
+
+_RICH = (
+    b"<html><head>"
+    b"<meta name='document-revision' content='Rev. 1.4'>"
+    b"<script type=\"application/ld+json\">{\"@type\":\"Product\",\"sku\":\"ABC-123\"}</script>"
+    b"</head><body><p>Product lifecycle: Active</p>"
+    b"<p>\xe5\xbb\xba\xe8\xad\xb0\xe5\x94\xae\xe5\x83\xb9\xef\xbc\x9aNT$16,800</p>"
+    + b"<p>filler</p>" * 60 + b"</body></html>"
+)
+
+
+class NormalizeValueTest(unittest.TestCase):
+    def test_currency_and_thousands_separator_collapse(self):
+        self.assertEqual(normalize_value("NT$16,800"), "16800")
+        self.assertEqual(normalize_value("建議售價：NT$ 16,800 元"), "16800")
+
+    def test_fullwidth_digits_fold(self):
+        self.assertEqual(normalize_value("１６，８００"), "16800")
+
+    def test_multi_segment_numbers_are_left_alone(self):
+        self.assertEqual(normalize_value("2026-08-24"), "2026-08-24")
+
+    def test_plain_text_only_collapses_whitespace(self):
+        self.assertEqual(normalize_value("  Active \n"), "Active")
+
+    def test_negative_sign_survives(self):
+        """貪婪前綴會把負號當符號吃掉，-1,250.75 靜靜變成正數。"""
+        self.assertEqual(normalize_value("-1,250.75"), "-1250.75")
+        self.assertEqual(normalize_value("$-500"), "-500")
+
+    def test_identifiers_are_never_turned_into_numbers(self):
+        for identifier in ("ABC-123", "Rev. 1.4", "ABC_9", "Q3-2026"):
+            self.assertEqual(normalize_value(identifier), identifier)
+
+
+class ExtractorTest(unittest.TestCase):
+    def test_jsonld_meta_regex_and_near(self):
+        fields, findings = apply_extractors(_RICH, "text/html", {
+            "part_number": "jsonld:sku",
+            "revision": "meta:document-revision",
+            "price_twd": "regex:NT\\$([\\d,]+)",
+            "status": "near:Product lifecycle",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["part_number"]["value_raw"], "ABC-123")
+        self.assertEqual(fields["revision"]["value_raw"], "Rev. 1.4")
+        self.assertEqual(fields["price_twd"]["value_normalized"], "16800")
+        self.assertIn("Product lifecycle", fields["status"]["evidence"])
+
+    def test_missing_field_is_fatal_not_guessed(self):
+        fields, findings = apply_extractors(_RICH, "text/html", {"stock": "meta:inventory"})
+        self.assertEqual(fields, {})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_unknown_extractor_kind_rejected(self):
+        _, findings = apply_extractors(_RICH, "text/html", {"x": "css:.price"})
+        self.assertEqual([f.code for f in findings], ["BAD_EXTRACTOR"])
+
+    def test_malformed_spec_rejected(self):
+        _, findings = apply_extractors(_RICH, "text/html", {"x": "nocolon"})
+        self.assertEqual([f.code for f in findings], ["BAD_EXTRACTOR"])
+
+
+class FieldDigestTest(unittest.TestCase):
+    def test_digest_ignores_raw_formatting_differences(self):
+        a = {"price": {"value_raw": "NT$16,800", "value_normalized": "16800"}}
+        b = {"price": {"value_raw": "16800 元", "value_normalized": "16800"}}
+        self.assertEqual(fields_digest(a), fields_digest(b))
+
+    def test_digest_changes_when_value_changes(self):
+        a = {"price": {"value_normalized": "16800"}}
+        b = {"price": {"value_normalized": "17200"}}
+        self.assertNotEqual(fields_digest(a), fields_digest(b))
+
+    def test_page_noise_does_not_move_field_digest(self):
+        """整頁雜湊會變、欄位雜湊不該變——這是換掉 content_sha256 當變更訊號的理由。"""
+        noisy = _RICH + b"<!-- ad-slot-9f3a timestamp=1756000000 -->"
+        spec = {"part_number": "jsonld:sku", "revision": "meta:document-revision"}
+        first, _ = apply_extractors(_RICH, "text/html", spec)
+        second, _ = apply_extractors(noisy, "text/html", spec)
+        self.assertNotEqual(hashlib.sha256(_RICH).hexdigest(), hashlib.sha256(noisy).hexdigest())
+        self.assertEqual(fields_digest(first), fields_digest(second))
+
+
+class ContextKeyTest(unittest.TestCase):
+    def test_locale_change_changes_context(self):
+        tw = build_context_key({"region": "TW", "locale": "zh-TW", "user_agent": "x", "authenticated": False})
+        us = build_context_key({"region": "US", "locale": "en-US", "user_agent": "x", "authenticated": False})
+        self.assertNotEqual(tw, us)
+
+    def test_profile_id_alone_does_not_change_context(self):
+        """context_key 只看真正影響內容的四項，換個標籤不算換脈絡。"""
+        base = {"region": "TW", "locale": "zh-TW", "user_agent": "x", "authenticated": False}
+        self.assertEqual(build_context_key(base), build_context_key({**base, "profile_id": "renamed"}))
+
+
+class ExtractIntegrationTest(unittest.TestCase):
+    def test_record_carries_field_digest_and_context(self):
+        record, findings = build_record(
+            Fetched("https://vendor.example.com/p/ABC-123", "https://vendor.example.com/p/ABC-123",
+                    200, _RICH, "text/html"),
+            source_id="official_vendor", registry={"vendor.example.com": 1},
+            profile={"profile_id": "tw-fixed-01", "region": "TW", "locale": "zh-TW"},
+            extract={"part_number": "jsonld:sku", "revision": "meta:document-revision"},
+            compare_key=["part_number"],
+        )
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual(record["source_tier"], 1)
+        self.assertEqual(record["fields"]["part_number"]["value_normalized"], "ABC-123")
+        self.assertIn("fields_sha256", record)
+        self.assertEqual(record["network_profile"]["region"], "TW")
+        self.assertFalse(any(f.severity == "FATAL" for f in findings))
+
+    def test_missing_compare_key_blocks_the_record(self):
+        record, findings = build_record(
+            Fetched("https://vendor.example.com/p", "https://vendor.example.com/p", 200, _RICH, "text/html"),
+            source_id="official_vendor", registry={"vendor.example.com": 1},
+            extract={"revision": "meta:document-revision"}, compare_key=["part_number"],
+        )
+        self.assertEqual(record["status"], "UNVERIFIED")
+        self.assertTrue(any(f.code == "MISSING_COMPARE_KEY" for f in findings))
+
+
+# 依 federalreserve.gov/feeds/press_monetary.xml 的實際結構建模（2026-08-24 抓取的
+# 快照）：channel 層只有 title / link / description / language，**沒有 lastBuildDate、
+# 也沒有 channel 層的 pubDate**；時間只存在於每個 item。原本的 profile 寫成
+# channel/lastBuildDate，第一次真實擷取就 FIELD_NOT_FOUND。
+_RSS = b"""<?xml version="1.0"?>
+<rss version="2.0"><channel>
+<title>FRB: Press Releases - Monetary Policy</title>
+<link>https://www.federalreserve.gov/</link>
+<description>Monetary policy press releases</description>
+<language>en-us</language>
+<item><title>FOMC statement</title><link>https://www.federalreserve.gov/a.htm</link>
+<guid>https://www.federalreserve.gov/a.htm</guid><category>Monetary Policy</category>
+<pubDate>Mon, 24 Aug 2026 14:00:00 EST</pubDate>
+<description>The Federal Reserve issued its statement.</description></item>
+<item><title>Older release</title><link>https://www.federalreserve.gov/b.htm</link>
+<guid>https://www.federalreserve.gov/b.htm</guid><category>Monetary Policy</category>
+<pubDate>Wed, 29 Jul 2026 14:00:00 EST</pubDate>
+<description>Earlier statement.</description></item>
+</channel></rss>"""
+
+
+class XmlExtractorTest(unittest.TestCase):
+    def test_reaches_first_item_not_channel_title(self):
+        """RSS 的第一個 <title> 是頻道標題；regex 會拿錯，XML 解析不會。"""
+        fields, findings = apply_extractors(_RSS, "application/xml", {
+            "latest_title": "xml:channel/item/title",
+            "latest_link": "xml:channel/item/link",
+            "latest_pub_date": "xml:channel/item/pubDate",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["latest_title"]["value_raw"], "FOMC statement")
+        self.assertEqual(fields["latest_link"]["value_raw"], "https://www.federalreserve.gov/a.htm")
+        self.assertEqual(fields["latest_pub_date"]["value_raw"], "Mon, 24 Aug 2026 14:00:00 EST")
+
+    def test_channel_level_timestamp_really_is_absent(self):
+        """釘住 profile 改動的理由：這個 feed 沒有 channel 層的時間欄位。"""
+        _, findings = apply_extractors(_RSS, "application/xml", {
+            "a": "xml:channel/lastBuildDate", "b": "xml:channel/pubDate",
+        })
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND", "FIELD_NOT_FOUND"])
+
+    def test_date_normalization_leaves_rfc822_alone(self):
+        """pubDate 是 RFC 822 字串，正規化不得把它折成數字。"""
+        fields, _ = apply_extractors(_RSS, "application/xml", {"d": "xml:channel/item/pubDate"})
+        self.assertEqual(fields["d"]["value_normalized"], "Mon, 24 Aug 2026 14:00:00 EST")
+
+    def test_regex_on_the_same_feed_would_grab_the_channel_title(self):
+        """釘住換掉 regex 的理由：同一份 feed 用 regex 會拿到頻道標題。"""
+        fields, _ = apply_extractors(_RSS, "application/xml",
+                                     {"latest_title": "regex:<title>([^<]+)</title>"})
+        self.assertEqual(fields["latest_title"]["value_raw"], "FRB: Press Releases - Monetary Policy")
+
+    def test_missing_path_is_reported_not_guessed(self):
+        _, findings = apply_extractors(_RSS, "application/xml", {"x": "xml:channel/nope"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_malformed_xml_does_not_raise(self):
+        _, findings = apply_extractors(b"<rss><unclosed>", "application/xml", {"x": "xml:a/b"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+
+class SourceProfileLoadingTest(unittest.TestCase):
+    def test_shipped_profiles_are_listed(self):
+        self.assertIn("fed-press", list_source_profiles())
+
+    def test_fed_press_profile_is_wired_for_xml(self):
+        profile = load_source_profile("fed-press")
+        self.assertEqual(profile["extract"]["latest_title"], "xml:channel/item/title")
+        self.assertEqual(profile["extract"]["latest_pub_date"], "xml:channel/item/pubDate")
+        self.assertNotIn("updated_at", profile["extract"])
+        self.assertEqual(profile["compare_key"], ["latest_link"])
+        self.assertTrue(profile["url"].startswith("https://"))
+
+    def test_unknown_profile_returns_none(self):
+        self.assertIsNone(load_source_profile("no-such-profile"))
+
+    def test_first_party_subdomains_inherit_tier_one(self):
+        """investor./pr. 子網域要靠父網域登錄拿到第 1 層，不必逐一登錄。"""
+        registry = load_tier_registry()
+        for name in ("tsmc-monthly-revenue", "tsmc-quarterly", "tsmc-press", "twse-monthly-revenue"):
+            profile = load_source_profile(name)
+            self.assertIsNotNone(profile, name)
+            self.assertEqual(derive_tier(profile["url"], registry)[0], 1, name)
+
+    def test_new_profiles_ship_without_extract_rules(self):
+        """紀律：沒看過真實內容就不寫擷取規則，否則是製造假失敗。"""
+        for name in ("tsmc-monthly-revenue", "tsmc-quarterly", "tsmc-press",
+                     "twse-monthly-revenue", "menlo-llm-market", "aa-claude-opus-5"):
+            self.assertNotIn("extract", load_source_profile(name), name)
+
+    def test_every_non_example_profile_has_url_and_network_profile(self):
+        for name in list_source_profiles():
+            profile = load_source_profile(name)
+            if profile.get("example"):
+                continue
+            self.assertTrue(profile.get("url", "").startswith("https://"), name)
+            self.assertIn("region", profile.get("network_profile", {}), name)
+
+
+class EvidenceRoundTripTest(unittest.TestCase):
+    """--verify 必須能回驗每一種擷取器留下的證據。
+
+    這是實跑真實 feed 時才發現的洞：xml/jsonld 原本存「路徑=值」、meta/regex 存原始
+    標籤，而回驗一律拿去跟「去標籤後的文字」比，於是完全沒被竄改的紀錄也會報
+    QUOTE_NOT_FOUND——假警報比不警報更傷，因為它會訓練人忽略這個訊號。
+    """
+
+    def _round_trip(self, body: bytes, content_type: str, extract: dict) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            record, findings = build_record(
+                Fetched("https://vendor.example.com/p", "https://vendor.example.com/p",
+                        200, body, content_type),
+                source_id="vendor", registry={"vendor.example.com": 1}, extract=extract,
+            )
+            self.assertFalse([f for f in findings if f.severity == "FATAL"], findings)
+            self.assertEqual(record["status"], "OK")
+            path, _ = save_record(record, body, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            return verify_record(path)
+
+    def test_xml_evidence_round_trips(self):
+        self.assertEqual(
+            self._round_trip(_RSS, "application/xml", {"t": "xml:channel/item/title"}), []
+        )
+
+    def test_meta_and_jsonld_and_regex_evidence_round_trip(self):
+        self.assertEqual(
+            self._round_trip(_RICH, "text/html", {
+                "part_number": "jsonld:sku",
+                "revision": "meta:document-revision",
+                "price": "regex:NT\\$([\\d,]+)",
+            }),
+            [],
+        )
+
+    def test_near_evidence_round_trips(self):
+        self.assertEqual(
+            self._round_trip(_RICH, "text/html", {"status": "near:Product lifecycle"}), []
+        )
+
+    def test_scope_is_recorded_per_evidence_entry(self):
+        record, _ = build_record(
+            Fetched("https://vendor.example.com/p", "https://vendor.example.com/p",
+                    200, _RICH, "text/html"),
+            source_id="vendor", registry={"vendor.example.com": 1},
+            extract={"part_number": "jsonld:sku", "status": "near:Product lifecycle"},
+        )
+        scopes = {e["field"]: e["scope"] for e in record["evidence"]}
+        self.assertEqual(scopes["part_number"], "markup")
+        self.assertEqual(scopes["status"], "text")
+
+
+class ExtractorEvidenceVerificationTest(unittest.TestCase):
+    """擷取器的證據靠「重跑擷取器比值」回驗，不是子字串搜尋。
+
+    子字串搜尋在兩個常見的 XML 情境下都會失敗，而且兩者失敗在不同的面上——
+    所以「猜哪個面」永遠有一半會錯：
+      - CDATA：值在原始標記裡（可搜），但整段 <![CDATA[...]]> 會被標籤 regex
+        吃掉，去標籤文字裡找不到。
+      - 實體轉義：ElementTree 還原成 & ，但原始標記裡是 &amp;，兩個面都找不到。
+    """
+
+    _CDATA = (b'<?xml version="1.0"?><rss version="2.0"><channel><item>'
+              b'<title>Release</title>'
+              b'<link><![CDATA[https://www.federalreserve.gov/a.htm]]></link>'
+              b'</item></channel></rss>')
+    _ENTITY = (b'<?xml version="1.0"?><rss version="2.0"><channel><item>'
+               b'<title>Banks &amp; Credit Unions</title>'
+               b'</item></channel></rss>')
+
+    def _round_trip(self, body: bytes, extract: dict) -> list:
+        with tempfile.TemporaryDirectory() as tmp:
+            record, findings = build_record(
+                Fetched("https://www.federalreserve.gov/f.xml",
+                        "https://www.federalreserve.gov/f.xml", 200, body, "application/xml"),
+                source_id="fed", registry={"federalreserve.gov": 1}, extract=extract,
+            )
+            self.assertFalse([f for f in findings if f.severity == "FATAL"], findings)
+            path, _ = save_record(record, body, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            return verify_record(path)
+
+    def test_cdata_value_round_trips(self):
+        url = "https://www.federalreserve.gov/a.htm"
+        # 子字串搜尋在去標籤文字面上找不到——這就是先前假警報的來源。
+        self.assertFalse(verify_quote(self._CDATA, url, "application/xml", scope="text"))
+        self.assertEqual(self._round_trip(self._CDATA, {"latest_link": "xml:channel/item/link"}), [])
+
+    def test_entity_escaped_value_round_trips(self):
+        value = "Banks & Credit Unions"
+        # 實體轉義時兩個面都找不到，子字串搜尋在這裡根本無解。
+        self.assertFalse(verify_quote(self._ENTITY, value, "application/xml", scope="text"))
+        self.assertFalse(verify_quote(self._ENTITY, value, "application/xml", scope="markup"))
+        self.assertEqual(self._round_trip(self._ENTITY, {"t": "xml:channel/item/title"}), [])
+
+    def test_changed_value_in_snapshot_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _ = build_record(
+                Fetched("https://www.federalreserve.gov/f.xml",
+                        "https://www.federalreserve.gov/f.xml", 200, self._CDATA, "application/xml"),
+                source_id="fed", registry={"federalreserve.gov": 1},
+                extract={"latest_link": "xml:channel/item/link"},
+            )
+            path, snapshot = save_record(record, self._CDATA, evidence_dir=os.path.join(tmp, "e"),
+                                         snapshot_dir=os.path.join(tmp, "s"))
+            with open(snapshot, "wb") as fh:
+                fh.write(self._CDATA.replace(b"/a.htm", b"/hijacked.htm"))
+            codes = {f.code for f in verify_record(path)}
+            self.assertIn("HASH_MISMATCH", codes)
+            self.assertIn("VALUE_CHANGED", codes)
+
+
+class JsShellDetectionTest(unittest.TestCase):
+    """抓到 200、體積很大，但實質內容還沒渲染——TOO_SHORT 擋不到這種。
+
+    實例：platform.claude.com 的文件頁回 1.16 MB，內文卻是一整排 Loading 佔位，
+    文字佔比 0.025。這種紀錄 status 是 OK，最容易被讀成「查證過了」。
+    """
+
+    # 真實的殼是「大量標記、極少文字」。早一版的 fixture 塞了六萬個字元的內文，
+    # 文字佔比接近 1，當然不會被判為殼——錯的是 fixture 不是啟發式。
+    _SHELL = (b"<html><body>"
+              + b'<div class="skeleton" data-id="0123456789abcdef" aria-hidden="true"></div>' * 800
+              + b"<span>Loading</span>" * 16
+              + b"</body></html>")
+
+    def test_large_page_of_placeholders_is_flagged(self):
+        self.assertTrue(looks_like_js_shell(self._SHELL, "text/html"))
+
+    def test_text_dense_page_is_not_flagged(self):
+        article = b"<html><body><p>" + ("實質內容。" * 8000).encode() + b"</p></body></html>"
+        self.assertFalse(looks_like_js_shell(article, "text/html"))
+
+    def test_small_page_never_flagged(self):
+        self.assertFalse(looks_like_js_shell(b"<html><body>Loading</body></html>", "text/html"))
+
+    def test_single_loading_mention_is_not_enough(self):
+        body = b"<html><body><p>Loading times improved.</p>" + b"<i>" + b"b" * 60_000 + b"</i></body></html>"
+        self.assertFalse(looks_like_js_shell(body, "text/html"))
+
+
+class UnverifiedButFetchedTest(unittest.TestCase):
+    def test_fetch_without_any_verified_field_warns(self):
+        """抓到不等於查核到。這筆紀錄不授權任何數字，只是一份快照。"""
+        body = b"<html><body>" + b"<p>plain</p>" * 80 + b"</body></html>"
+        record, findings = build_record(
+            Fetched("https://menlovc.com/x", "https://menlovc.com/x", 200, body, "text/html"),
+            source_id="menlo", registry=load_tier_registry(),
+        )
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual(record["fields"], {})
+        codes = [f.code for f in findings]
+        self.assertIn("NO_FIELDS_VERIFIED", codes)
+        self.assertFalse([f for f in findings if f.severity == "FATAL"])
+
+    def test_verified_field_clears_the_warning(self):
+        body = b"<html><body><p>Anthropic holds 40% of enterprise LLM API spend.</p>" + b"<p>x</p>" * 80 + b"</body></html>"
+        _, findings = build_record(
+            Fetched("https://menlovc.com/x", "https://menlovc.com/x", 200, body, "text/html"),
+            source_id="menlo", registry=load_tier_registry(),
+            quotes={"share": "Anthropic holds 40% of enterprise LLM API spend."},
+        )
+        self.assertNotIn("NO_FIELDS_VERIFIED", [f.code for f in findings])
+
+
+class JsonExtractorTest(unittest.TestCase):
+    """公開資料 API 一支涵蓋全體上市公司，靠選列取出某一家。"""
+
+    _API = ('[{"公司代號":"2330","公司名稱":"台積電","當月營收":"467580548"},'
+            '{"公司代號":"2454","公司名稱":"聯發科","當月營收":"61234567"}]').encode()
+
+    def test_select_row_by_key(self):
+        fields, findings = apply_extractors(self._API, "application/json", {
+            "revenue": "json:[公司代號=2330].當月營收",
+            "name": "json:[公司代號=2454].公司名稱",
+        })
+        self.assertEqual(findings, [])
+        self.assertEqual(fields["revenue"]["value_raw"], "467580548")
+        self.assertEqual(fields["name"]["value_raw"], "聯發科")
+
+    def test_absent_code_is_reported_not_guessed(self):
+        _, findings = apply_extractors(self._API, "application/json",
+                                       {"x": "json:[公司代號=9999].當月營收"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_nested_dict_path(self):
+        body = b'{"result":{"data":{"value":"42"}}}'
+        fields, _ = apply_extractors(body, "application/json", {"v": "json:result.data.value"})
+        self.assertEqual(fields["v"]["value_normalized"], "42")
+
+    def test_malformed_json_does_not_raise(self):
+        _, findings = apply_extractors(b"{not json", "application/json", {"x": "json:a"})
+        self.assertEqual([f.code for f in findings], ["FIELD_NOT_FOUND"])
+
+    def test_json_evidence_round_trips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _ = build_record(
+                Fetched("https://openapi.twse.com.tw/v1/x", "https://openapi.twse.com.tw/v1/x",
+                        200, self._API, "application/json"),
+                source_id="twse", registry=load_tier_registry(),
+                extract={"revenue": "json:[公司代號=2330].當月營收"},
+            )
+            self.assertEqual(record["source_tier"], 1)
+            path, _ = save_record(record, self._API, evidence_dir=os.path.join(tmp, "e"),
+                                  snapshot_dir=os.path.join(tmp, "s"))
+            self.assertEqual(verify_record(path), [])
+
+
+class GovernmentSuffixTierTest(unittest.TestCase):
+    """各國官方揭露系統：逐一登錄不可能窮舉，字尾規則補上其餘。"""
+
+    def test_registered_disclosure_systems_are_tier_one(self):
+        registry, suffixes = load_tier_registry(), load_tier_suffixes()
+        for url in ("https://www.sec.gov/edgar",
+                    "https://disclosure2.edinet-fsa.go.jp/",
+                    "https://www.cninfo.com.cn/",
+                    "https://dart.fss.or.kr/",
+                    "https://www.ecb.europa.eu/",
+                    "https://www.tpex.org.tw/"):
+            self.assertEqual(derive_tier(url, registry, suffixes)[0], 1, url)
+
+    def test_unlisted_government_domain_still_derives_tier_one(self):
+        registry, suffixes = load_tier_registry(), load_tier_suffixes()
+        tier, why = derive_tier("https://www.mof.go.jp/x", registry, suffixes)
+        self.assertEqual(tier, 1)
+        self.assertIn("字尾", why)
+
+    def test_explicit_registration_beats_suffix(self):
+        """保留個別降級的能力：某個 .gov 子網域若只是公關頁，可單獨降級。"""
+        tier, why = derive_tier("https://pr.example.gov/x", {"example.gov": 3}, {".gov": 1})
+        self.assertEqual(tier, 3)
+        self.assertIn("登錄為第 3 層", why)
+
+    def test_suffix_must_be_anchored_at_the_end(self):
+        """.gov 不得匹配 evil-gov.com 這類冒充網域。"""
+        self.assertEqual(derive_tier("https://evil-gov.com/x", {}, {".gov": 1})[0], DEFAULT_TIER)
+        self.assertEqual(derive_tier("https://gov.attacker.net/x", {}, {".gov": 1})[0], DEFAULT_TIER)
+
+    def test_longest_suffix_wins(self):
+        self.assertEqual(derive_tier("https://a.gov.uk/x", {}, {".gov": 3, ".gov.uk": 1})[0], 1)
+
+
+class CompanyRegistryTest(unittest.TestCase):
+    def test_requested_companies_are_registered(self):
+        companies = load_companies()
+        for code in ("2330", "2303", "2454", "3034", "2379", "3711",
+                     "2308", "2357", "2377", "2376", "2353"):
+            self.assertIn(code, companies, code)
+
+    def test_segments_come_from_the_taxonomy_enum(self):
+        """鏈段必須是 taxonomy 的合法值，否則週報的 taiwan_segments 會被 validate_intel 擋。"""
+        from validate_intel import load_taxonomy
+        allowed = load_taxonomy()["all_segments"]
+        for code, info in load_companies().items():
+            for segment in info.get("segments", []):
+                self.assertIn(segment, allowed, f"{code} {segment}")
+
+    def test_unmappable_company_is_left_empty_with_a_note(self):
+        """宏碁本業無對應鏈段——留空並記註記，不硬塞一個看起來合理的。"""
+        acer = load_companies()["2353"]
+        self.assertEqual(acer["segments"], [])
+        self.assertTrue(acer.get("segment_note"))
+
+
+if __name__ == "__main__":
+    unittest.main()

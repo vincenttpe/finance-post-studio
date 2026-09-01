@@ -53,6 +53,20 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    來源細節見 `trend-sources.md`；新增/調整 feed 與 subreddit 改 `scripts/sources.json` 即可（找不到該檔會自動 fallback 內建預設）。
 2. 把回傳的排序清單呈現給使用者，**請使用者挑一個**（或自己給主題）。
    - **數字來源門檻（MUST）**：選題後若貼文要寫**具體數字**（漲跌幅、估值、點位），因預設抓的是媒體 RSS（第三層），MUST 先補第一手來源（財報/官方數字）或請使用者提供；無法證實就改定性描述，**不寫死**（呼應 `source-critique.md` 來源分級）。
+
+     **層級與引文用 code 定案（MUST，勿靠自覺）**：要寫進貼文的每個具體數字，先跑一次證據擷取，
+     由網域登錄表推導層級、並強制引文真的出現在抓回的內容裡：
+     ```bash
+     python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py <URL> \
+       --field share_anthropic=40 --quote "share_anthropic=40% of enterprise LLM API spend"
+     ```
+     同一個數字有兩個來源時，用 `compare_evidence.py a.json b.json` 判定，**不要自己比**：
+     它會先擋掉抓取失敗與脈絡不同（不同地區／語言／登入狀態的值不可相比），
+     `CONFIRMED` 才算交叉驗證通過，`MISMATCH`／`NEEDS_REVIEW` 一律轉人工，不自行選邊。
+
+     `status` 不是 `OK`（EGRESS_BLOCKED／HTTP_FORBIDDEN／LOGIN_REDIRECT／CHALLENGE_PAGE／TOO_SHORT）
+     一律視為**擷取失敗，不是資料變更**——該數字當作沒查到，改定性描述或請使用者提供，
+     **不得因為抓不到就退回用搜尋摘要寫死數字**。
 3. 若回傳空清單（無網路/feed 失效/限流）：告知使用者，改請他直接給主題、改 `--source hn`、或手動參考 `trend-sources.md`；**不要假裝抓到資料，也不要自己編造行情數字**。
 
 ### Level 1 — 撰寫貼文（核心）
@@ -97,7 +111,8 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
    ```
    preset 定義在 `scripts/sources.json` 的 `query_presets`，新讀者群/新主題直接加一組即可。
-2. 選 2~3 則**互相成脈絡**的事件，MUST 逐則讀原文查證（fetch 清單只是索引）；
+2. 選 2~3 則**互相成脈絡**的事件，MUST 逐則讀原文查證（fetch 清單只是索引），
+   查證結果以 `fetch_evidence.py` 留下證據紀錄與快照；
    讀不到原文的降為定性引用並在文中明說層級。第一手來源（公司新聞稿/官方數據）能查就查，
    查了沒有也要在文中誠實揭露（例如「官網僅見財報，未見獨立新聞稿」）。
 3. 敘事拆解與素材拆解產物（上方步驟 0）照常，附在導讀之前；
@@ -122,6 +137,15 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    FATAL（缺欄/enum 錯/層級錯）必修；TICKER_HINT WARN 人判——**投資/協作視角只寫鏈段、不出個股**是產品紅線。
 2. 判讀通過後自動封存 `data/intel_log.jsonl`（source_url 去重），累積跨期事件庫；
    寫「事件解碼」時可回讀檔案庫對照前幾期訊號。
+
+   **封存這一刻由 pre-commit 守門（裝一次就好）**：
+   ```bash
+   python3 scripts/pre_commit_gate.py --install
+   ```
+   之後只要 commit 動到 `data/intel_log.jsonl`，**新增的每一行**都必須同時通過
+   schema 守門與證據守門（有 status=OK 的證據紀錄、宣告層級與網域登錄表推導一致），
+   否則擋下 commit。只驗新增行，不重驗歷史——讓舊資料擋住新 commit 只會逼人
+   `--no-verify` 繞過，反而把守門整個廢掉。
 3. 週報是**封閉式發行**（內部參閱、限定讀者、報頭標示、不產社群版本），
    骨架遵循三問框架（What's new? / So what? / Implications 三軸），
    成文後 MUST 對照 `principle-library.md` 跑四條原則庫檢查點——
@@ -172,11 +196,16 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 | 層級 | 意思 | 本 skill 的實體 |
 |------|------|----------------|
 | **T5 blocking** | 真正擋下交付 | 全形標點正規化（步驟 5，程式改寫）、輸出守門 FATAL（步驟 6，`exit 1`）、三平台齊全、事件判讀 JSON 欄位（`validate_intel.py`） |
+| **T5 local** | 擋下 **commit**，但**只在本機且可繞過** | `data/intel_log.jsonl` 新增行的證據守門（`pre_commit_gate.py --install`）——裝成 `.git/hooks/pre-commit`，**不在 CI**，`git commit --no-verify` 即繞過。只涵蓋週報封存，**不涵蓋貼文** |
 | **T3 advisory** | 偵測到會提示，但不擋 | 缺免責、喊單字眼、條列主體、導讀選讀節缺層級、**寫了數字卻無出處**（`NUM_NO_SOURCE`） |
-| **T0 prompt-only** | 只能靠自覺，**零 code 偵測** | 載入順序、register 選擇、**數字是否真的追到第一層**、敘事拆解是否真的做過、逐則讀原文查證、前提敘事是否放進〈風險與反方〉、原則庫四條檢查點、自我檢查清單的內容 |
+| **T1 有工具、需人主動跑** | 有確定性程式可查，但**沒有任何閘門強制它被執行** | **貼文數字的層級推導與引文查核**（`fetch_evidence.py`：由網域登錄表推導層級、強制引文真的出現在抓回的內容裡；`compare_evidence.py` 判定雙來源）——不跑它，就退回 T0 |
+| **T0 prompt-only** | 只能靠自覺，**零 code 偵測** | 載入順序、register 選擇、敘事拆解是否真的做過、逐則讀原文查證、前提敘事是否放進〈風險與反方〉、原則庫四條檢查點、自我檢查清單的內容 |
 
-**這張表最重要的一列是 T0 的第三項。** `NUM_NO_SOURCE`（T3）只驗「有數字就要有出處」
-這個**必要條件**——它擋不住「編一個出處」。數字是否真的可溯源，仍然只有寫的人知道。
+**這張表最重要的一列現在是 T1。** `fetch_evidence.py` 確實能擋住「編一個出處」——它強制
+引文必須出現在**實際抓回**的內容裡，層級也由網域登錄表推導而非自行宣告。但**沒有任何閘門
+強制它被執行**：貼文路徑上沒有 pre-commit 守門（那只涵蓋 `intel_log.jsonl`），CI 也不查。
+**工具存在 ≠ 工具被跑**——不跑它，這條就退回 T0，而 `NUM_NO_SOURCE`（T3）只驗「有數字就要
+有出處」這個必要條件，擋不住編造的出處。
 
 
 ---
