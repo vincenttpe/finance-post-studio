@@ -10,7 +10,7 @@
 
 | 問題 | 答案 |
 |------|------|
-| 最大缺口 | **零 CI**——129 個測試實跑全綠，但沒有任何自動執行入口 |
+| 最大缺口 | ~~零 CI~~ **已修**；新缺口見 §0.6——CI 會跑會紅，但**擋不住合併** |
 | `validate_post.py` 夠不夠？ | 比預期好。12 個 code、三級嚴重度、FATAL 有 exit code 契約；遮蔽機制有反向測試，但只到 WARN 級 |
 | 最高風險的 T0 規則 | **「數字 MUST 追到第一層」**——編造行情數字是本 skill 唯一會造成真實傷害的失效，目前零 code 防線 |
 | 最划算的一步 | 加一份 GitHub Actions（跑既有測試 + ruff），成本一個檔案 |
@@ -54,6 +54,28 @@
 **9 個 FP 探針（年份／月日／股票代號／序數／則數／版本號／時間／網址／來源層級本身）
 全數不觸發，7 個 FN 探針（漲跌幅／小數／點位／金額／倍數／全形百分比／百分點）全數觸發。**
 這證明的是**正則的精確度**，不是**真實貼文上的誤報率**——後者要等有真語料才能測。
+
+---
+
+## 0.6 CI 紅燈擋不住合併（2026-09-01 實測，誠實化）
+
+F1 把 CI 從無到有接上了，但**它擋不住任何合併**。
+
+```
+GET /repos/vincenttpe/finance-post-studio/rulesets
+  -> "Upgrade to GitHub Pro or make this repository public to enable this feature."
+GET /repos/vincenttpe/finance-post-studio   -> private = True
+```
+
+私有 repo 在目前的 GitHub 方案下**無法設定 required status checks**。CI 會跑、會紅、
+會被看到，但合併按鈕照樣可按。
+
+所以 §1.4 那張層級表要補一條**跨層的但書**：表裡的 T5 blocking 指的是
+**`validate_post.py` 的 `exit 1` 擋住出刊流程**（那是真的，腳本回非零）——
+**不是**「CI 擋住 merge」。兩者是不同的閘門，不要混為一談。
+
+在方案改變之前，「不合併紅燈」是人與 agent 的紀律（T0），不是機制。
+姊妹專案 `bible-study-generator` 的同一份判定見其 `ENGINEERING_EVIDENCE_TIERS.md` §2.0／G6。
 
 ---
 
