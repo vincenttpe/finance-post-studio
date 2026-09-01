@@ -274,5 +274,171 @@ class TestMissingPlatformIsFatal(unittest.TestCase):
         self.assertEqual(_run_main(self.ONLY_LINKEDIN), 0)
 
 
+class TestTeardownExemptionIsIntentional(unittest.TestCase):
+    """素材拆解區塊對 **FATAL 三碼**的豁免是刻意的——把這件事釘成斷言。
+
+    為什麼需要這一組：`_mask_teardown` 會把「素材拆解」標題後的連續條列行整行
+    換成空白，於是 EMOJI / ARROW / PUNCT 這三個**唯一會讓 exit code 變 1**
+    的檢查在該區塊內完全不報。SKILL.md 步驟 6 已寫明豁免包含 FATAL
+    （拆解要複述原始素材，原文帶 emoji、箭頭是常態），所以這是設計不是漏洞。
+
+    但在此之前，既有反向測試只涵蓋 BULLET 與 HYPE 兩個 WARN 級碼。後果是
+    **兩種退化都不會有任何測試變紅**：把遮蔽範圍不小心擴大，或把 FATAL 檢查
+    移到遮蔽之前。下一個讀到這段程式的人也分不出「豁免 FATAL」是刻意還是 bug。
+
+    鑑別力已逐一實測（2026-09-01，四種改壞法各跑一次）：
+
+    | 改壞法 | 轉紅的測試 |
+    |--------|-----------|
+    | `_mask_teardown` 開頭 `return text`（完全不遮蔽） | 第 1 條 |
+    | 遮蔽範圍從「連續條列行」放寬成「吃到下一個 `## ` 為止」 | 第 4 條 |
+    | FATAL 掃描改看未遮蔽全文 | 第 1 條 |
+    | EMOJI FATAL 掃描整段移除 | 第 2、3、4 條 |
+
+    最後一列說明第 2 條（對照組）為什麼不可省：第 1 條斷言的是**碼不存在**，
+    所以把偵測器整個刪掉它照樣綠。對照組是唯一能證明「第 1 條的綠來自遮蔽、
+    不是來自漏抓」的東西。
+    """
+
+    # emoji + 箭頭 + 鄰接中文的半形逗號，三個 FATAL 碼各一
+    DIRTY = "- 事實候選：某公司營收年增 24% \U0001F680 我們一起衝 \u2192 目標價上看 1500,追高買進"
+
+    def _bundle(self, head):
+        return (
+            f"{head}\n{self.DIRTY}\n- 來源層級：第一層\n\n"
+            "## LinkedIn 版\n內文（非投資建議）\n\n"
+            "## Facebook 版\n內文（非投資建議）\n\n"
+            "## Threads 版\n內文（非投資建議）\n"
+        )
+
+    def test_fatal_codes_are_exempt_inside_teardown(self):
+        # 刻意豁免：三個 FATAL 碼都不報，且 main() 放行
+        text = self._bundle("素材拆解")
+        codes = _codes(text, bundle=True)
+        for code in ("EMOJI", "ARROW", "PUNCT"):
+            self.assertNotIn(code, codes)
+        self.assertFalse(_has_fatal(text, bundle=True))
+        self.assertEqual(_run_main(text, "--bundle"), 0)
+
+    def test_same_content_outside_teardown_is_fatal(self):
+        # 對照組：證明偵測器本身是好的——上一條的 exit 0 來自遮蔽，不是漏抓。
+        # 少了這條，把三個 FATAL 檢查整段刪掉也會讓上一條保持綠。
+        text = self._bundle("其他標題")
+        codes = _codes(text, bundle=True)
+        for code in ("EMOJI", "ARROW", "PUNCT"):
+            self.assertIn(code, codes)
+        self.assertEqual(_run_main(text, "--bundle"), 1)
+
+    def test_exemption_does_not_reach_post_body(self):
+        # 豁免不得外溢到貼文主體的散文
+        text = (
+            "素材拆解\n- 來源層級：第一層\n\n"
+            "## LinkedIn 版\n今天大漲 \U0001F680 目標 \u2192 1500（非投資建議）\n\n"
+            "## Facebook 版\n內文（非投資建議）\n\n"
+            "## Threads 版\n內文（非投資建議）\n"
+        )
+        codes = _codes(text, bundle=True)
+        self.assertIn("EMOJI", codes)
+        self.assertIn("ARROW", codes)
+        self.assertEqual(_run_main(text, "--bundle"), 1)
+
+    def test_exemption_stops_at_first_non_bullet_line(self):
+        # 遮蔽只吃標題後**連續**的條列行；空行中斷後的條列不再豁免。
+        # 這條釘住範圍邊界——遮蔽若改成掃到下一個標題，這裡會紅。
+        text = (
+            "素材拆解\n- 來源層級：第一層\n\n"
+            f"{self.DIRTY}\n\n"
+            "## LinkedIn 版\n內文（非投資建議）\n\n"
+            "## Facebook 版\n內文（非投資建議）\n\n"
+            "## Threads 版\n內文（非投資建議）\n"
+        )
+        codes = _codes(text, bundle=True)
+        self.assertIn("EMOJI", codes)
+        self.assertIn("BULLET", codes)
+        self.assertEqual(_run_main(text, "--bundle"), 1)
+
+
+class TestNumberWithoutSourceWarn(unittest.TestCase):
+    """寫了具體數字卻沒交代出處 → WARN NUM_NO_SOURCE。
+
+    為什麼加這條（docs/QUALITY_GATES_AUDIT.md F3）：SKILL.md 步驟 2 與導讀步驟 1
+    的「數字 MUST 追到第一層」是全 repo 最高風險的規則——編造行情數字是本 skill
+    唯一會造成真實傷害的失效——在此之前卻是純 T0（零 code 防線）。既有的 NO_TIER
+    只在偵測到「本期選讀」等**策展標記**時才觸發，一般貼文直接寫死漲跌幅時完全不查。
+
+    本條**不驗證數字為真**（需外部查證，無法碼化），只驗「有數字就要有出處」
+    這個可機械化的**必要條件**。
+
+    取捨：FN 優於 FP。這是 advisory，誤報會稀釋訊號等於沒有——所以正則只認
+    「數值 + 金融單位」，裸數字一律放過。下面兩組探針把這個取捨釘成斷言。
+    """
+
+    TAIL = "\n\n## LinkedIn 版\n內文（非投資建議）\n"
+
+    # 不得誤報：年份、月日、股票代號、序數、則數、版本號、時間、網址
+    NON_QUANT = [
+        "2026 年的市場和 2008 年不一樣",
+        "7 月 24 日的那份報告",
+        "台積電 2330 又創新高",
+        "第 3 次遇到這種情況",
+        "Threads 第 2 則接龍",
+        "選 3 則互相成脈絡的事件",
+        "版本 v1.2.0 的規定",
+        "12:30 開盤前的盤勢",
+        "見 https://example.com/2330/report 的說明",
+    ]
+    # 必須報：漲跌幅、小數、點位、金額、倍數、全形百分比、百分點
+    QUANT = [
+        "營收年增 24%",
+        "通膨 7.1% 高於預期",
+        "指數來到 18,500 點",
+        "市值蒸發 3 兆元",
+        "本益比 35 倍",
+        "毛利率 53％",
+        "升息 2 個百分點",
+    ]
+
+    def test_non_quantitative_numbers_do_not_warn(self):
+        for sentence in self.NON_QUANT:
+            with self.subTest(sentence=sentence):
+                self.assertNotIn("NUM_NO_SOURCE", _codes(sentence + self.TAIL))
+
+    def test_quantitative_numbers_without_source_warn(self):
+        for sentence in self.QUANT:
+            with self.subTest(sentence=sentence):
+                self.assertIn("NUM_NO_SOURCE", _codes(sentence + self.TAIL))
+
+    def test_attribution_suppresses_the_warning(self):
+        # 有交代出處就不報——本條驗的是必要條件，不是數字本身
+        for marker in ("財報", "根據", "官方", "第一層", "資料來源"):
+            with self.subTest(marker=marker):
+                text = f"{marker}顯示營收年增 24%{self.TAIL}"
+                self.assertNotIn("NUM_NO_SOURCE", _codes(text))
+
+    def test_warning_does_not_block_delivery(self):
+        # WARN 不是 FATAL：不得影響 exit code（誤報的代價必須是可忽略的）
+        text = "營收年增 24%" + self.TAIL
+        self.assertIn("NUM_NO_SOURCE", _codes(text))
+        self.assertFalse(_has_fatal(text))
+        self.assertEqual(_run_main(text), 0)
+
+    def test_numbers_inside_teardown_are_not_counted(self):
+        # 素材拆解是 meta，其數字已被遮蔽——本條驗的是貼文本文有沒有裸數字。
+        # 少了這條，遮蔽與本檢查的先後順序被調換也不會有人發現。
+        text = (
+            "素材拆解\n- 事實候選：某公司營收年增 24%\n"
+            "- 不採用的情緒敘事：標題把單月漲幅讀成新高\n" + self.TAIL
+        )
+        self.assertNotIn("NUM_NO_SOURCE", _codes(text))
+
+    def test_message_lists_the_offending_figures(self):
+        # 訊息要能讓人直接看到是哪幾個數字，否則長文裡無從找起
+        findings = [f for f in analyze("營收年增 24%，指數 18,500 點" + self.TAIL)
+                    if f.code == "NUM_NO_SOURCE"]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("24%", findings[0].message)
+        self.assertIn("18,500 點", findings[0].message)
+
+
 if __name__ == "__main__":
     unittest.main()

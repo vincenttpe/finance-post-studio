@@ -1,0 +1,54 @@
+name: CI
+
+# 為什麼存在：129 個測試在此之前只有「有人記得手動跑」這一種執行保證
+# （docs/QUALITY_GATES_AUDIT.md F1）。閘門的價值等於它的接線率，不是它的存在。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# 同 ref 的連續 push 只跑最後一次。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # 刻意不安裝任何套件：受測的四支腳本（validate_post / validate_intel /
+      # normalize_punctuation / check_probes）全為 stdlib。唯一的第三方依賴
+      # reportlab 只被 md2pdf.py 使用，而 md2pdf 目前無測試——若日後補測試，
+      # 這一步要跟著加 `pip install reportlab`，否則新測試會 collect 失敗。
+      - name: Run tests
+        run: |
+          python -m unittest discover -s tests -v
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Run ruff
+        run: ruff check scripts/ tests/
