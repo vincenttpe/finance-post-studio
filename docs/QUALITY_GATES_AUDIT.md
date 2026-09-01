@@ -75,6 +75,8 @@ GET /repos/vincenttpe/finance-post-studio   -> private = True
 **不是**「CI 擋住 merge」。兩者是不同的閘門，不要混為一談。
 
 在方案改變之前，「不合併紅燈」是人與 agent 的紀律（T0），不是機制。
+
+**同一把尺也適用於證據系統**（PR #1）：`pre_commit_gate.py` 裝的是本機 git hook，`--no-verify` 即繞過且不在 CI；`fetch_evidence.py` 沒有閘門強制被執行。兩者都是真工具，但層級由「有沒有東西強制它跑」決定，見 §1.4。
 姊妹專案 `bible-study-generator` 的同一份判定見其 `ENGINEERING_EVIDENCE_TIERS.md` §2.0／G6。
 
 ---
@@ -143,17 +145,27 @@ EFM-015：`pytest` 的 `sys.path[0]` 是所有啟動方式中最寬鬆的，於�
 | 三平台版本齊全 | `SKILL.md:85` | **T5 blocking** | `MISSING_PLATFORM` FATAL |
 | 免責聲明 | `SKILL.md:85` | **T3 advisory** | `NO_DISCLAIMER` WARN |
 | 選讀節標來源層級 | `SKILL.md:85` | **T3 advisory** | `NO_TIER` WARN（啟發式，檔內已自陳） |
-| **數字 MUST 追到第一層** | `SKILL.md:55, 134` | **T0** | 無 |
+| **數字 MUST 追到第一層** | `SKILL.md:55, 134` | **T1** | `fetch_evidence.py`（由網域登錄表推導層級、強制引文出現在實際抓回的內容裡）＋ `compare_evidence.py`（雙來源判定）。**有工具，但沒有任何閘門強制它被執行** |
 | 敘事拆解可審計產物 | `SKILL.md:62` | **T0** | 拆解**存在與否**無人檢查（只有它**造成的誤報**被遮蔽） |
-| 逐則讀原文查證 | `SKILL.md:100` | **T0** | 無 |
+| 逐則讀原文查證 | `SKILL.md:100` | **T1** | 同上：查證可留下證據紀錄與快照，但無閘門強制產生 |
 | 前提敘事放進〈風險與反方〉 | `SKILL.md:104` | **T0** | 無 |
 | 原則庫四條檢查點 | `SKILL.md:127` | **T0** | 無 |
 | 載入順序 / Register 選擇 | `SKILL.md:19, 31` | **T0** | 無（推論：本質是語意判定，難碼化） |
 | 自我檢查清單 | `SKILL.md:142` | **T0** | 清單**內容**無人驗，只有其行被遮蔽 |
+| 週報封存的證據齊備 | `data/intel_log.jsonl` | **T5 local** | `pre_commit_gate.py` 裝成 `.git/hooks/pre-commit`——**不在 CI**，`git commit --no-verify` 即繞過，且**只涵蓋週報封存、不涵蓋貼文** |
 
-**結論**：**4 條 T5、2 條 T3、8 條 T0**。code 防線集中在「輸出形態」（標點、emoji、平台、
-JSON 欄位），完全沒有觸及「內容是否可信」。這個分工是合理的——但必須被明講，
-否則 `validate_post.py` 綠燈容易被誤讀為「這篇貼文可以發了」。
+**結論（PR #1 併入後重算）**：**4 條 T5、1 條 T5-local、2 條 T3、2 條 T1、6 條 T0**。
+
+原本「完全沒有觸及內容是否可信」的判斷，因證據系統而改變——但**改變的是 T1 不是 T5**。
+`fetch_evidence.py` 確實能擋住「編一個出處」（引文必須出現在實際抓回的內容裡），
+可是**沒有任何閘門強制它被執行**：貼文路徑沒有 pre-commit 守門（那只涵蓋
+`intel_log.jsonl`），CI 也不查。**工具存在 ≠ 工具被跑。**
+
+> 這與 §0.6 是同一把尺：一道機制的層級取決於**有沒有東西強制它執行**，
+> 不取決於它寫得多好。`pre_commit_gate` 是 T5 但只在裝了 hook 的機器上；
+> `fetch_evidence` 是確定性的但沒人強制跑。兩者都不該被記成「已由 code 保證」。
+
+仍必須明講的事沒變：`validate_post.py` 綠燈**不代表**「這篇貼文可以發了」。
 
 ---
 

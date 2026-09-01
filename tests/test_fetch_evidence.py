@@ -2,7 +2,6 @@
 """fetch_evidence 回歸測試：層級推導、擷取失敗判定、引文查核與證據交叉比對。"""
 
 import hashlib
-import json
 import os
 import sys
 import tempfile
