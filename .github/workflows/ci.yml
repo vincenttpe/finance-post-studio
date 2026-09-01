@@ -47,8 +47,16 @@ jobs:
         with:
           python-version: '3.12'
 
+      # 版本 MUST 釘死。未釘版本的 linter 等於**閘門的判決會在程式碼沒變的情況下
+      # 自己改變**——本 workflow 第一次跑就踩到：本地 0.15.8 全綠，CI 裝到更新版，
+      # 預設規則集多了 EXE001/ISC004/I001/RUF100/RUF012/SIM117，24 個 findings
+      # 裡 22 個在既有程式碼。升 ruff 應該是一次**刻意**的改動（連同處理那 22 個），
+      # 不是某天 CI 自己紅給你看。
+      #
+      # 附帶理由：RUF100 會建議移除本 repo 那些 `# noqa: E402` ——它們在 E402
+      # 未啟用時確實「無用」，但 E402 一旦啟用就必須存在。照它修會拆掉一層保護。
       - name: Install ruff
-        run: pip install ruff
+        run: pip install ruff==0.15.8
 
       - name: Run ruff
         run: ruff check scripts/ tests/

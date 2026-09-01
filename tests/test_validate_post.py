@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
@@ -376,7 +377,7 @@ class TestNumberWithoutSourceWarn(unittest.TestCase):
     TAIL = "\n\n## LinkedIn 版\n內文（非投資建議）\n"
 
     # 不得誤報：年份、月日、股票代號、序數、則數、版本號、時間、網址
-    NON_QUANT = [
+    NON_QUANT: ClassVar[list[str]] = [
         "2026 年的市場和 2008 年不一樣",
         "7 月 24 日的那份報告",
         "台積電 2330 又創新高",
@@ -388,7 +389,7 @@ class TestNumberWithoutSourceWarn(unittest.TestCase):
         "見 https://example.com/2330/report 的說明",
     ]
     # 必須報：漲跌幅、小數、點位、金額、倍數、全形百分比、百分點
-    QUANT = [
+    QUANT: ClassVar[list[str]] = [
         "營收年增 24%",
         "通膨 7.1% 高於預期",
         "指數來到 18,500 點",
