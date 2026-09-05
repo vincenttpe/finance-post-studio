@@ -96,13 +96,13 @@
 
 | # | 問題 | 建議 | 效益 | 風險 |
 |---|---|---|---|---|
-| **1** | 最高風險規則只到 WARN：`NUM_NO_SOURCE` 靠出處字眼即可壓掉；`fetch_evidence.py` 無人強制跑 | `validate_post.py` 加 `--evidence-dir`：貼文含數字時，須有 `status=OK` 且 `fields` 含該數值的證據紀錄，否則 FATAL（或 `--strict` 下升級）；`SKILL.md` 步驟 6 帶此參數 | 把 T1 接成 T5，堵住「工具存在 ≠ 被跑」 | 數字正則 FP；摩擦過大會逼人省略參數——保留非 strict 模式 |
+| **1** | 最高風險規則只到 WARN：`NUM_NO_SOURCE` 靠出處字眼即可壓掉；`fetch_evidence.py` 無人強制跑 | `validate_post.py` 加 `--evidence-dir`：貼文含數字時，須有一筆 `status=OK` 的證據紀錄**同時**匹配欄位名（`--field 名=值` 的名，代表公司／指標／期間／單位）、值、以及 `--quote` 引文，缺一即 FATAL；`SKILL.md` 步驟 6 帶此參數。**先用正常與錯誤案例量誤判率**（不同年度／不同公司的同一數字必須被擋），再決定哪些缺陷擋交付 | strict 路徑從 T1 升到 T5；**非 strict 路徑仍是 T1**，文件只能宣稱「strict 路徑有強制檢查」，不能宣稱整體升級 | 只比對值不比對欄位與引文會放行「同一個數字、不同對象」；數字正則 FP；摩擦過大會逼人省略參數——保留非 strict 模式並在輸出標明走的是哪條 |
 | **2** | 每次載入 ~38K tokens，`post-formats.md:43-243`（8,500 字元）為模式專用 | 拆成 `post-formats.md`（L1-41＋L247-276）＋ `formats/digest.md`、`formats/weekly.md`、`formats/earnings-call.md`；載入順序 L23 改「依模式追加讀」；`SKILL.md:105/128/154` 各加明確讀取指令 | 每次省約 24%，降低 `SKILL.md:220` 自己點名的對齊稅 | 模式觸發若漏讀會失規 |
 | **3** | 18 處硬路徑 | 改「本 skill 目錄下 `scripts/…`」或 `${SKILL_DIR:-~/.claude/skills/finance-post-studio}`；`trend-sources.md` 指令表只留一份 | project-skill／clone 場景不失效；避免 agent 路徑失敗後退回手打標點（`SKILL.md:93` 禁止的事） | 低；純文件 |
 | **4** | description 無「何時不用」、無姊妹分流、未列週報／法說模式（`SKILL.md:3`） | 補「非金融題材的個人貼文請用 ai-post-studio」＋列出「週報／法說會報告／追蹤日誌」觸發詞 | 減少互相誤觸發；模式在 routing 階段可見 | 需同步對方 skill 的排他句 |
 | **5** | 文件指標漂移與孤兒資料（§1.4、§1.5） | audit 行號改節錨點或加 grep 對照測試；`SKILL.md:192` 改 17；`ci.yml:29` 改 8 支；`.gitignore` 加 `.DS_Store`；`data/instances/`、`partner-docset-template.md` 移出或 ignore | 稽核文件可信度；個人／合作資料不隨 skill 散布 | 移出 instances 需確認無外部流程依賴（repo 內查無） |
 
-**不建議做的事**：把 T0 的敘事拆解、register 選擇寫成偵測器——這些是語意判定，硬做只會產生 FP（與 `SKILL.md:220` 護欄從嚴增列原則一致）。
+**不建議做的事**：宣稱「整體已從 T1 升到 T5」（只要 `--evidence-dir` 是選填，就只有 strict 路徑成立）；把 T0 的敘事拆解、register 選擇寫成偵測器——這些是語意判定，硬做只會產生 FP（與 `SKILL.md:220` 護欄從嚴增列原則一致）。
 
 ---
 
