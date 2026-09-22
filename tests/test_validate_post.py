@@ -11,7 +11,7 @@ from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-from validate_post import _REMEDIES, analyze, main  # noqa: E402
+from validate_post import _REMEDIES, analyze, main, normalize_quant, scan_bindings  # noqa: E402
 
 
 def _codes(text, **kw):
@@ -508,3 +508,84 @@ class TestRemedies(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             _run_main_capturing(CLEAN, err)
         self.assertNotIn("下一步：", err.getvalue())
+
+
+# --------------------------------------------------------------------------
+# 證據綁定（[evidence:<id>]）——語法層
+# --------------------------------------------------------------------------
+
+_ID = "0123456789abcdef"
+_ID2 = "fedcba9876543210"
+
+_BOUND_BY_TEARDOWN = f"""素材拆解
+- 事實候選（可溯源）：該季資本開支上升。
+- 觀點區（轉述處理）：分析師認為投放會延續。
+- 來源層級：第一層
+- 不採用的情緒敘事：「資本支出失控」這個標題框架。
+- 數字綁定：676 億元 [evidence:{_ID}]
+
+該季資本開支 676 億元，幾乎等於前一個完整年度的水位。
+
+非投資建議。
+"""
+
+_BOUND_INLINE = f"""該季資本開支 676 億元 [evidence:{_ID}]，毛利率落在 51%-53% [evidence:{_ID2}]。
+
+非投資建議。
+"""
+
+
+class BindingSyntaxTests(unittest.TestCase):
+    def test_teardown_binding_counts_as_source(self):
+        """綁定列裡宣告的數字，不該再被 NUM_NO_SOURCE 追著要出處。"""
+        self.assertNotIn("NUM_NO_SOURCE", _codes(_BOUND_BY_TEARDOWN))
+        self.assertNotIn("NUM_UNBOUND", _codes(_BOUND_BY_TEARDOWN))
+
+    def test_binding_line_does_not_trigger_bullet_or_fatal(self):
+        """綁定列仍在被遮蔽的拆解區塊裡：不得因此多出 BULLET，也不得有 FATAL。"""
+        self.assertNotIn("BULLET", _codes(_BOUND_BY_TEARDOWN))
+        self.assertFalse(_has_fatal(_BOUND_BY_TEARDOWN))
+
+    def test_marker_itself_is_not_fatal(self):
+        """`[evidence:<id>]` 的字元不可以踩到 emoji/箭頭/標點殘留。
+
+        標記裡的半形冒號兩側都是 ASCII，所以不算「鄰接中文的半形標點」。
+        這一條釘住的是介面本身能不能寫在正文裡。
+        """
+        self.assertFalse(_has_fatal(_BOUND_INLINE))
+
+    def test_inline_marker_covers_every_number_before_it(self):
+        """一個來源兩個數字（`51%-53%`）是正常寫法，不該要求各自帶標記。"""
+        scan = scan_bindings(_BOUND_INLINE)
+        self.assertEqual(scan.unbound, ())
+        self.assertEqual({b.value for b in scan.bindings}, {"676億", "51%", "53%"})
+
+    def test_unbound_number_reported_only_once_bindings_exist(self):
+        """已經在綁了，剩下的數字要被點名——而且只收到 NUM_UNBOUND 一個訊息。"""
+        text = _BOUND_INLINE.replace("非投資建議。", "另外市占率約 4%。\n\n非投資建議。")
+        codes = _codes(text)
+        self.assertIn("NUM_UNBOUND", codes)
+        self.assertNotIn("NUM_NO_SOURCE", codes)
+
+    def test_no_binding_at_all_keeps_old_warning(self):
+        """一篇都沒綁的，維持原本的 NUM_NO_SOURCE，不額外報 NUM_UNBOUND。"""
+        codes = _codes("該季資本開支 676 億元，值得注意。\n\n非投資建議。\n")
+        self.assertIn("NUM_NO_SOURCE", codes)
+        self.assertNotIn("NUM_UNBOUND", codes)
+
+    def test_bad_marker_is_not_a_binding(self):
+        """id 不是 16 位小寫 hex 就不算綁定——寧可報未綁，不可以認一個假 id。"""
+        for bad in ("[evidence:XYZ]", "[evidence:0123456789abcde]", "[evidence:0123456789ABCDEF]"):
+            with self.subTest(bad=bad):
+                scan = scan_bindings(f"資本開支 676 億元 {bad}。")
+                self.assertEqual(scan.bindings, ())
+                self.assertEqual(scan.unbound, ("676 億",))
+
+    def test_normalize_quant_is_writing_only(self):
+        """正規化只處理寫法（全形、千分位、空白），**不做單位換算**。"""
+        self.assertEqual(normalize_quant("16,800 元"), normalize_quant("16800元"))
+        self.assertEqual(normalize_quant("５１％"), "51%")
+        self.assertNotEqual(normalize_quant("1.68 萬元"), normalize_quant("16800元"))
+
+    def test_remedy_exists_for_new_code(self):
+        self.assertIn("NUM_UNBOUND", _REMEDIES)

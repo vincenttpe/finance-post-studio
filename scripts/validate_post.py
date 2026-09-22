@@ -95,6 +95,21 @@ _ATTRIBUTION = (
 )
 _QUANT_SAMPLE_LIMIT = 3  # 訊息裡最多列幾個數字，避免長文洗版
 
+# 證據綁定標記。id **就是** `fetch_evidence.py` 落地的紀錄檔名（`content_sha256[:16]`），
+# 刻意不另造一套編號體系——另造就會有「編號對到哪一筆」這個新的漂移面。
+# 本檔只驗語法（哪個數字綁了哪個 id、有沒有數字沒綁）；紀錄是否存在、status 是否 OK、
+# 引文裡有沒有這個數字、層級夠不夠，全部在 `fetch_evidence.py --check-post`——
+# 那一層要讀 `data/evidence/`，不屬於這支離線純文字守門的職責。
+# 可選的 `#欄位名` 是**強形態**：`[evidence:<id>#capex]` 會要求數字出現在該筆紀錄的
+# **那個欄位**裡，而不只是「這份來源的某處有這個數字」——後者放行得了「同一個數字、
+# 不同對象」（`docs/SKILL_ASSESSMENT_2026-09.md` 建議案 #1 點名的風險）。
+_MARKER = re.compile(r"\[evidence:([0-9a-f]{16})(?:#([A-Za-z0-9_.\-]+))?\]")
+# 「素材拆解」裡宣告綁定的那一列（正文不寫 id 時的落點；報告體則行內回指）。
+_BIND_LABEL = re.compile(r"^[ \t]*[-*•][ \t]+數字綁定[:：]")
+_BIND_SPLIT = re.compile(r"[；;]")
+# 數字寫法正規化：全形數字與全形百分號轉半形（千分位與空白另外去掉）。
+_QUANT_FULLWIDTH = str.maketrans("０１２３４５６７８９％", "0123456789%")
+
 _HASHTAG = re.compile(r"(?<![#\w])#(?=\w)")
 _THREADS_SINGLE_LIMIT = 500  # Threads 單則字元上限（post-formats.md）
 
@@ -113,6 +128,7 @@ _REMEDIES: dict[str, str] = {
     "BULLET": "貼文主體改回散文。條列只允許出現在「素材拆解」meta 區塊",
     "NO_TIER": "每則選讀標來源層級（第一／二／三層），見 references/source-critique.md",
     "NUM_NO_SOURCE": "補第一手來源，或把數字改成定性描述",
+    "NUM_UNBOUND": "這篇已經在用證據綁定了，剩下的數字也要綁：跑 `fetch_evidence.py` 取得紀錄 id，寫成 `[evidence:<id>]`（正文行內或素材拆解的「數字綁定」列），再用 `--check-post` 查核",
     "CTA": "人判：若是自身建議則刪除；若是引述／批判性提及則可保留",
     "HASHTAG": "LinkedIn 上限 0-2 個，其餘平台不堆砌",
     "THREADS_LEN": "濃縮該則，或拆成接龍",
@@ -124,6 +140,26 @@ def _mask_self_check(text: str) -> str:
     return _SELF_CHECK_LINE.sub(lambda m: " " * len(m.group()), text)
 
 
+def _teardown_lines(lines: list[str]) -> set[int]:
+    """「素材拆解」標題後連續條列行的行號集合（遮蔽與綁定解析共用同一份界定）。
+
+    兩邊各認一次的話，遮蔽範圍與綁定列的認定就會各自漂移——而「綁定列被當成貼文主體」
+    與「貼文主體被當成綁定列」兩種錯法都不會有人發現。
+    """
+    marked: set[int] = set()
+    i, n = 0, len(lines)
+    while i < n:
+        if lines[i].strip() == _TEARDOWN_HEADER:
+            j = i + 1
+            while j < n and _BULLET_LINE.match(lines[j]):
+                marked.add(j)
+                j += 1
+            i = j
+            continue
+        i += 1
+    return marked
+
+
 def _mask_teardown(text: str) -> str:
     """把「素材拆解」標題後的連續條列行換成等長空白，保留 index 對位。
 
@@ -132,17 +168,89 @@ def _mask_teardown(text: str) -> str:
     常複述喊單字眼而誤中 HYPE/CTA。標題行本身不含條列標記，僅遮蔽其後的條列行。
     """
     lines = text.split("\n")
-    i, n = 0, len(lines)
-    while i < n:
-        if lines[i].strip() == _TEARDOWN_HEADER:
-            j = i + 1
-            while j < n and _BULLET_LINE.match(lines[j]):
-                lines[j] = " " * len(lines[j])
-                j += 1
-            i = j
-            continue
-        i += 1
+    for i in _teardown_lines(lines):
+        lines[i] = " " * len(lines[i])
     return "\n".join(lines)
+
+
+def normalize_quant(raw: str) -> str:
+    """數字寫法正規化：全形轉半形、去千分位與空白。`16,800 元` 與 `16800元` 同一個鍵。
+
+    刻意**不**做單位換算（`1.68 萬元` 不會變成 `16800元`）——換算要知道基準，猜錯的話
+    「綁錯來源」會長得跟綁對一模一樣。換算留給人判，見 `--check-post` 的 CJK 量詞分支。
+    """
+    return raw.translate(_QUANT_FULLWIDTH).replace(",", "").replace(" ", "").replace("\u3000", "").strip()
+
+
+@dataclass(frozen=True)
+class Binding:
+    """一個具體數字綁到一筆證據紀錄。"""
+
+    value: str       # 正規化後的數字（含單位）
+    record_id: str   # data/evidence/<id>.json 的 id
+    raw: str         # 正文原本的寫法（訊息與定位用）
+    field: str = ""  # 選填；有給就是強形態，數字必須出現在紀錄的這個欄位裡
+
+
+@dataclass(frozen=True)
+class BindingScan:
+    bindings: tuple[Binding, ...]
+    unbound: tuple[str, ...]   # 正文出現、但沒有任何綁定的數字（原文寫法，去重）
+
+
+def _pair(segment: str) -> tuple[list[tuple[str, str, str, str]], list[str]]:
+    """單一片段裡把數字配給它**後面**最近的標記；配不到的列為未綁。
+
+    「後面最近」而不是「同一段只准一個數字」：`毛利率 51%-53% [evidence:x]` 是一個來源
+    兩個數字的正常寫法，要求拆成兩段只會逼人把標記塞進數字中間。
+    """
+    marks = [(m.start(), m.group(1), m.group(2) or "") for m in _MARKER.finditer(segment)]
+    paired: list[tuple[str, str, str, str]] = []
+    loose: list[str] = []
+    for q in _QUANT.finditer(segment):
+        mark = next(((rid, field) for pos, rid, field in marks if pos >= q.end()), None)
+        raw = q.group().strip()
+        if mark:
+            paired.append((normalize_quant(raw), mark[0], raw, mark[1]))
+        else:
+            loose.append(raw)
+    return paired, loose
+
+
+def scan_bindings(text: str) -> BindingScan:
+    """解析證據綁定：正文行內標記 ＋ 素材拆解的「數字綁定」列。
+
+    MUST 在遮蔽之前呼叫——綁定列本身就在被遮蔽的那幾行裡。**遮蔽的用意沒有被放寬**：
+    拆解裡的文字仍然不能當出處（`NO_TIER` 驗的是本文），綁定列是例外只因為它不是被
+    當文字讀的宣告，而是要去 `data/evidence/` 解析的鍵——解析不到就是 FATAL。
+    """
+    lines = text.split("\n")
+    teardown = _teardown_lines(lines)
+    declared: dict[str, tuple[str, str]] = {}
+    for i in sorted(teardown):
+        m = _BIND_LABEL.match(lines[i])
+        if not m:
+            continue
+        for entry in _BIND_SPLIT.split(lines[i][m.end():]):
+            for value, rid, _raw, field in _pair(entry)[0]:
+                declared.setdefault(value, (rid, field))
+
+    bindings: dict[tuple[str, str], Binding] = {}
+    unbound: list[str] = []
+    for i, line in enumerate(lines):
+        if i in teardown:
+            continue
+        paired, loose = _pair(line)
+        for value, rid, raw, field in paired:
+            bindings.setdefault((value, rid), Binding(value, rid, raw, field))
+        for raw in loose:
+            value = normalize_quant(raw)
+            found = declared.get(value)
+            if found:
+                bindings.setdefault((value, found[0]), Binding(value, found[0], raw, found[1]))
+            elif raw not in unbound:
+                unbound.append(raw)
+    return BindingScan(tuple(bindings.values()), tuple(unbound))
 
 
 def _platform_sections(text: str) -> dict[str, str]:
@@ -193,8 +301,17 @@ def _ctx(text: str, idx: int, width: int = 8) -> str:
     return text[max(0, idx - width): idx + width + 1].replace("\n", "⏎")
 
 
+def _sample(values: tuple[str, ...] | list[str]) -> str:
+    """訊息裡最多列幾個數字，避免長文洗版。"""
+    uniq = list(dict.fromkeys(values))
+    if len(uniq) > _QUANT_SAMPLE_LIMIT:
+        return "、".join(uniq[:_QUANT_SAMPLE_LIMIT]) + " 等"
+    return "、".join(uniq)
+
+
 def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     findings: list[Finding] = []
+    scan = scan_bindings(text)   # MUST 在遮蔽之前：綁定列就在要被遮蔽的那幾行裡
     text = _mask_self_check(text)
     text = _mask_teardown(text)
 
@@ -245,16 +362,28 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     # 一般貼文直接寫死漲跌幅、點位、估值時完全不檢查——而那正是本 skill
     # 唯一會造成真實傷害的失效（假數字發到 LinkedIn，代價不對稱）。
     # 本條**不驗證數字為真**（需外部查證），只驗「有數字就要有出處」這個必要條件。
-    quants = [m.group().strip() for m in _QUANT.finditer(text)]
-    if quants and not any(tok in text for tok in _ATTRIBUTION):
-        shown = "、".join(dict.fromkeys(quants))
-        if len(dict.fromkeys(quants)) > _QUANT_SAMPLE_LIMIT:
-            shown = "、".join(list(dict.fromkeys(quants))[:_QUANT_SAMPLE_LIMIT]) + " 等"
+    # 已綁定的數字不算在內：一筆解析得到的 `[evidence:<id>]` 是比「全文出現『根據』」
+    # 更強的出處交代。**一旦這篇開始用綁定，這條就整條讓位給下面的 NUM_UNBOUND**——
+    # 否則同一個未綁數字會同時收到兩個訊息，而後者講得更準（說得出已綁幾個、缺哪些）。
+    if scan.unbound and not scan.bindings and not any(tok in text for tok in _ATTRIBUTION):
         findings.append(
             Finding(
                 "WARN", "NUM_NO_SOURCE",
-                f"貼文寫了具體數字（{shown}）但全文未見來源層級或出處標註"
+                f"貼文寫了具體數字（{_sample(scan.unbound)}）但全文未見來源層級或出處標註"
                 "——請補第一手來源，或改為定性描述",
+            )
+        )
+
+    # WARN: 這篇已經在用證據綁定，卻還有數字沒綁。
+    # **只在已有綁定時才報**：一篇都沒綁的，上面的 NUM_NO_SOURCE 已經涵蓋，再報一次是雜訊；
+    # 而開始綁之後留下的未綁數字才是真的缺口（讀者會以為整篇都綁過了）。
+    # 這條刻意維持 WARN 不升 FATAL：`data/evidence/` 目前是空的，一上線就 FATAL 會讓每一篇
+    # 都紅，而全紅的閘門會被繞過——同 `pre_commit_gate.py` 只驗新增行的理由。
+    if scan.bindings and scan.unbound:
+        findings.append(
+            Finding(
+                "WARN", "NUM_UNBOUND",
+                f"已綁定 {len(scan.bindings)} 個數字，但這些還沒綁：{_sample(scan.unbound)}",
             )
         )
 
