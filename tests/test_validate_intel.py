@@ -27,6 +27,8 @@ def _item(**overrides) -> dict:
         "title": "TSMC raises US investment commitments",
         "source_url": "https://example.com/a",
         "source_tier": 3,
+        "event_date": "2026-07-17",
+        "companies": ["TSMC"],
         "event_type": "capex",
         "regions": ["US", "TW"],
         "industries": ["semiconductor"],
@@ -346,6 +348,7 @@ def _tax(**overrides):
         "all_segments": {"晶圓代工", "記憶體"},
         "segment_roles": {"scale_anchor": {"label": "規模錨點型"}},
         "segment_role_assignments": {"晶圓代工": "scale_anchor", "記憶體": ""},
+        "segment_role_assignment_basis": {"晶圓代工": "量體與不可替代性", "記憶體": ""},
     }
     base.update(overrides)
     return base
@@ -385,3 +388,110 @@ class TaxonomyRoleTableTests(unittest.TestCase):
     def test_missing_tables_are_fatal(self):
         codes = _tax_codes(_tax(segment_roles={}, segment_role_assignments=None))
         self.assertIn("BAD_TAXONOMY", codes)
+
+    def test_basis_keys_must_match_assignments(self):
+        """少一格依據，就是有一個指派沒人知道憑什麼。"""
+        codes = _tax_codes(_tax(segment_role_assignment_basis={"晶圓代工": "量體"}))
+        self.assertIn("ROLE_BASIS_MISMATCH", codes)
+
+    def test_assigned_role_without_basis_is_fatal(self):
+        """**填好的格子與算出來的格子長得一樣**，依據是唯一分得開的東西。"""
+        codes = _tax_codes(_tax(segment_role_assignment_basis={"晶圓代工": "  ", "記憶體": ""}))
+        self.assertIn("ROLE_WITHOUT_BASIS", codes)
+
+    def test_unassigned_segment_needs_no_basis(self):
+        """未指派的格子不必有依據——沒判的東西沒有依據可寫。"""
+        tax = _tax(
+            segment_role_assignments={"晶圓代工": "", "記憶體": ""},
+            segment_role_assignment_basis={"晶圓代工": "", "記憶體": ""},
+        )
+        self.assertEqual(validate_taxonomy(tax), [])
+
+    def test_missing_basis_table_is_fatal(self):
+        codes = _tax_codes(_tax(segment_role_assignment_basis=None))
+        self.assertIn("BAD_TAXONOMY", codes)
+
+
+class FixtureContractTest(unittest.TestCase):
+    def test_fixture_covers_every_required_field(self):
+        """加欄位時漏改 fixture，本檔會整片紅在 MISSING_FIELD 上。這條讓原因一句話講完。"""
+        self.assertEqual(set(_item()), set(REQUIRED_FIELDS))
+
+
+class EventDateTests(unittest.TestCase):
+    """日期欄的價值全在「排得出先後」。排錯的時間軸看起來仍然是條時間軸。"""
+
+    def test_iso_date_passes(self):
+        self.assertFalse(_has_fatal([_item(event_date="2026-07-17")]))
+
+    def test_compact_form_is_rejected_even_though_python_accepts_it(self):
+        """⚠️ `date.fromisoformat` 從 3.11 起吃 `20260717` 與 `2026-W29-3`。
+
+        那些字串排得出序、也不會炸，但人讀不出來是哪一天，而檔案庫是給人讀的。
+        所以格式由正則先擋一次，**不可以只靠 fromisoformat**。
+        """
+        import datetime
+
+        self.assertEqual(datetime.date.fromisoformat("20260717"), datetime.date(2026, 7, 17))
+        for bad in ("20260717", "2026-W29-3", "2026/07/17", "2026-7-17", "26-07-17"):
+            with self.subTest(bad=bad):
+                self.assertIn("BAD_DATE", _codes([_item(event_date=bad)]))
+
+    def test_nonexistent_calendar_day_is_rejected(self):
+        """格式對而日子不存在——正則看不出來，要真的解析。"""
+        self.assertIn("BAD_DATE", _codes([_item(event_date="2026-02-30")]))
+        self.assertIn("BAD_DATE", _codes([_item(event_date="2026-13-01")]))
+
+    def test_empty_and_wrong_type_are_caught_by_the_string_gate(self):
+        self.assertIn("EMPTY_STR", _codes([_item(event_date="   ")]))
+        self.assertIn("BAD_TYPE", _codes([_item(event_date=20260717)]))
+
+    def test_future_date_warns_but_does_not_block(self):
+        """未來日期通常是打錯或填了預定日程，但合法用途存在，所以 WARN 不 FATAL。"""
+        import datetime
+
+        ahead = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+        findings = _findings([_item(event_date=ahead)])
+        self.assertIn("FUTURE_DATE", {f.code for f in findings})
+        self.assertEqual(
+            {f.severity for f in findings if f.code == "FUTURE_DATE"}, {"WARN"}
+        )
+        self.assertFalse([f for f in findings if f.severity == "FATAL"])
+
+    def test_today_is_not_a_future_date(self):
+        import datetime
+
+        self.assertNotIn(
+            "FUTURE_DATE", _codes([_item(event_date=datetime.date.today().isoformat())])
+        )
+
+
+class CompaniesFieldTests(unittest.TestCase):
+    """`companies` 是**可空清單**：空陣列與缺欄位刻意不同義。"""
+
+    def test_empty_list_is_valid(self):
+        """總體數據（BLS 進口物價、政策）沒有公司主體，空陣列是正確答案而不是偷懶。"""
+        self.assertFalse(_has_fatal([_item(companies=[])]))
+
+    def test_missing_key_is_still_fatal(self):
+        """省略欄位 ≠ 空陣列。空陣列是「查過而沒有」，缺欄位是「沒人查過」。"""
+        item = _item()
+        del item["companies"]
+        self.assertIn("MISSING_FIELD", _codes([item]))
+
+    def test_non_list_and_empty_elements_are_rejected(self):
+        self.assertIn("BAD_TYPE", _codes([_item(companies="TSMC")]))
+        self.assertIn("BAD_TYPE", _codes([_item(companies=["TSMC", "  "])]))
+        self.assertIn("BAD_TYPE", _codes([_item(companies=["TSMC", 2330])]))
+
+    def test_companies_has_no_enum_and_says_why(self):
+        """刻意沒有 enum：公司集合是開放的。這條釘住那個決定，避免有人「順手補上」。"""
+        from validate_intel import build_schema
+
+        schema = build_schema(load_taxonomy())
+        self.assertNotIn("companies", schema["enums"])
+        self.assertIn("companies", schema["field_types"])
+        self.assertTrue(
+            any("enum" in note and "companies" in note for note in schema["notes"]),
+            "companies 沒有 enum 這件事必須寫在 notes 裡，否則看起來像漏掉",
+        )

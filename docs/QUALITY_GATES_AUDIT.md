@@ -141,7 +141,7 @@ EFM-015：`pytest` 的 `sys.path[0]` 是所有啟動方式中最寬鬆的，於�
 |-----------|------|------|---------|
 | 全形標點正規化 | `SKILL.md:79` | **T5 blocking** | `scripts/normalize_punctuation.py`（程式改寫，非檢查） |
 | 輸出守門 FATAL 必修 | `SKILL.md:85` | **T5 blocking** | `validate_post.py:276` `return 1 if fatal else 0` |
-| 事件判讀 JSON 欄位 | `SKILL.md:117` | **T5 blocking** | `scripts/validate_intel.py`（316 行） |
+| 事件判讀 JSON 欄位 | `SKILL.md:117` | **T5 blocking** | `scripts/validate_intel.py` |
 | 三平台版本齊全 | `SKILL.md:85` | **T5 blocking** | `MISSING_PLATFORM` FATAL |
 | 免責聲明 | `SKILL.md:85` | **T3 advisory** | `NO_DISCLAIMER` WARN |
 | 選讀節標來源層級 | `SKILL.md:85` | **T3 advisory** | `NO_TIER` WARN（啟發式，檔內已自陳） |
@@ -181,7 +181,7 @@ EFM-015：`pytest` 的 `sys.path[0]` 是所有啟動方式中最寬鬆的，於�
 
 | 閘門 | 實測結果 | 判定 |
 |------|---------|------|
-| `validate_intel` 缺欄位 | 一次列出全部 13 個缺欄位 | ✅ 具體 |
+| `validate_intel` 缺欄位 | 一次列出**全部**缺欄位（現為 16 欄，數字隨 `REQUIRED_FIELDS` 變） | ✅ 具體 |
 | `validate_intel` 型別／URL／空清單 | 一次回報 5 條，**不短路**——不會修完一類才發現下一類 | ✅ 迴圈不被拉長 |
 | `validate_post` PUNCT | `[FATAL] PUNCT: 半形標點 ','` ＋ 上下文 | ⚠ **知道哪裡錯，不知道怎麼修** |
 

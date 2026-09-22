@@ -7,10 +7,11 @@ taiwan_segments+investment_angle+collaboration_angle=Implications。
 
   - FATAL（exit 1）：輸入非 JSON array、item 非物件、缺欄位、欄位型別錯誤、
     字串欄位為空、清單欄位為空或含空元素、來源層級不是 1/2/3、URL 非 http(s)、
-    enum 不在 taxonomy（taiwan_supply_chain.json）。
+    event_date 不是合法的 YYYY-MM-DD、enum 不在 taxonomy（taiwan_supply_chain.json）。
   - WARN（不擋）：investment_angle / collaboration_angle 出現疑似個股代號
     （台股四碼，排除 19xx/20xx 年份）——「只寫鏈段、不出個股」是產品紅線，
-    但偵測是啟發式，需人判故不 FATAL。
+    但偵測是啟發式，需人判故不 FATAL；event_date 晚於今天（記的是事件發生日，
+    未來日期通常是打錯或填了預定日程）。
 
 欄位數以 REQUIRED_FIELDS 為唯一真相來源，勿在文件或訊息中寫死數字。
 
@@ -26,6 +27,7 @@ taiwan_segments+investment_angle+collaboration_angle=Implications。
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -40,6 +42,8 @@ REQUIRED_FIELDS = (
     "title",
     "source_url",
     "source_tier",
+    "event_date",
+    "companies",
     "event_type",
     "regions",
     "industries",
@@ -53,15 +57,41 @@ REQUIRED_FIELDS = (
     "next_signal",
 )
 _LIST_FIELDS = ("regions", "industries", "taiwan_segments")
+# **可以是空陣列**的清單欄位。空陣列與沒有這個鍵不是同一件事：空＝查過而這則沒有公司
+# 主體（總體數據、政策、產業統計），沒有鍵＝加欄位之前入庫的，沒有人查過。把兩者混成
+# 同一個「沒有」，等於把「查證過的零」與「還沒查」印成同一格。
+_OPEN_LIST_FIELDS = ("companies",)
 _ANGLE_FIELDS = ("investment_angle", "collaboration_angle")
-# 其餘必填欄位一律為非空字串；source_tier 另有 int 專檢。
+# 其餘必填欄位一律為非空字串；source_tier 另有 int 專檢、event_date 另有日期格式專檢。
 # 由 REQUIRED_FIELDS 推導，新增欄位時不需要同步第二份清單。
-_STR_FIELDS = tuple(f for f in REQUIRED_FIELDS if f not in _LIST_FIELDS and f != "source_tier")
+_STR_FIELDS = tuple(
+    f
+    for f in REQUIRED_FIELDS
+    if f not in _LIST_FIELDS + _OPEN_LIST_FIELDS and f != "source_tier"
+)
+
+# 日期只收 YYYY-MM-DD。**不可以只靠 date.fromisoformat**——Python 3.11 起它也吃
+# `20260717` 與 `2026-W29-3`，那些格式進了檔案庫之後排序仍然會動，但人讀不出來是哪天。
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # 台股四碼（排除 19xx/20xx 年份）。啟發式，僅 WARN。
 _TW_TICKER = re.compile(r"(?<!\d)(?!19\d\d|20\d\d)\d{4}(?!\d)")
 
 SEVERITY_ORDER = {"FATAL": 0, "WARN": 1}
+
+
+def parse_event_date(value: object) -> datetime.date | None:
+    """把 event_date 解析成 date；不是合法的 YYYY-MM-DD 就回 None。
+
+    `position_table` 排時間軸用的是這一支，不另外寫一份——**兩份日期解析器遲早會對
+    同一個字串給出不同答案**，而那時排序看起來仍然正常。
+    """
+    if not isinstance(value, str) or not _DATE_RE.match(value):
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:  # 格式對但日子不存在（2026-02-30）
+        return None
 
 
 class ArchiveError(Exception):
@@ -91,6 +121,7 @@ def load_taxonomy(path: str = TAXONOMY_FILE) -> dict:
         "segment_roles": tax.get("segment_roles", {}),
         "segment_role_assignments": tax.get("segment_role_assignments", {}),
         "segment_role_axes": tax.get("segment_role_axes", []),
+        "segment_role_assignment_basis": tax.get("segment_role_assignment_basis", {}),
     }
 
 
@@ -124,6 +155,26 @@ def validate_taxonomy(tax: dict) -> list[Finding]:
             Finding("FATAL", "ROLE_TABLE_UNKNOWN_SEGMENT",
                     f"segment_role_assignments 列了不存在的鏈段：{'、'.join(unknown)}")
         )
+    basis = tax.get("segment_role_assignment_basis")
+    if not isinstance(basis, dict):
+        findings.append(
+            Finding("FATAL", "BAD_TAXONOMY", "taxonomy 缺 segment_role_assignment_basis（逐格依據）")
+        )
+    elif set(basis) != set(assignments):
+        findings.append(
+            Finding("FATAL", "ROLE_BASIS_MISMATCH",
+                    "segment_role_assignment_basis 的鍵必須與 segment_role_assignments 完全相同"
+                    "——少一格就是有一個指派沒人知道憑什麼")
+        )
+    else:
+        for segment, role in sorted(assignments.items()):
+            if role and not str(basis.get(segment, "")).strip():
+                findings.append(
+                    Finding("FATAL", "ROLE_WITHOUT_BASIS",
+                            f"{segment!r} 指派了角色卻沒有寫依據——填好的格子與算出來的格子長得一樣，"
+                            "依據是唯一分得開的東西")
+                )
+
     for segment, role in sorted(assignments.items()):
         if not isinstance(role, str):
             findings.append(
@@ -206,6 +257,36 @@ def _analyze_item(idx: int, item: object, tax: dict) -> list[Finding]:
             findings.append(Finding("FATAL", "BAD_TYPE", f"item[{idx}].{field} 元素須為非空字串"))
             typed = False
 
+    # 可空清單：空陣列合法（總體數據沒有公司主體），但元素仍須是非空字串。
+    for field in _OPEN_LIST_FIELDS:
+        value = item[field]
+        if not isinstance(value, list):
+            findings.append(
+                Finding("FATAL", "BAD_TYPE",
+                        f"item[{idx}].{field} 須為陣列（沒有公司主體就寫空陣列 []，"
+                        "不要省略這個欄位——省略與空陣列不是同一件事）")
+            )
+            typed = False
+        elif not all(isinstance(v, str) and v.strip() for v in value):
+            findings.append(Finding("FATAL", "BAD_TYPE", f"item[{idx}].{field} 元素須為非空字串"))
+            typed = False
+
+    # 日期：格式與日曆都要對。錯的日期會排進時間軸，而排錯的時間軸看起來仍然是條時間軸。
+    raw_date = item["event_date"]
+    if isinstance(raw_date, str) and raw_date.strip():
+        parsed = parse_event_date(raw_date)
+        if parsed is None:
+            findings.append(
+                Finding("FATAL", "BAD_DATE",
+                        f"item[{idx}].event_date 須為 YYYY-MM-DD 且是存在的日子，實得 {raw_date!r}")
+            )
+        elif parsed > datetime.date.today():
+            findings.append(
+                Finding("WARN", "FUTURE_DATE",
+                        f"item[{idx}].event_date（{raw_date}）在今天之後——這個欄位記的是"
+                        "**事件發生日**，未來日期通常是打錯或誤填了預定日程，請人判")
+            )
+
     # bool 是 int 的子類，True in (1,2,3) 為真，須先排除
     tier = item["source_tier"]
     if isinstance(tier, bool) or not isinstance(tier, int) or tier not in (1, 2, 3):
@@ -247,7 +328,12 @@ def build_schema(tax: dict) -> dict:
         "field_types": {
             **{f: "非空字串" for f in _STR_FIELDS},
             **{f: "非空字串陣列（至少一個元素）" for f in _LIST_FIELDS},
+            **{
+                f: "字串陣列，**可以是空陣列**；元素須為非空字串"
+                for f in _OPEN_LIST_FIELDS
+            },
             "source_tier": "int，須為 1 / 2 / 3（bool 不接受）",
+            "event_date": "非空字串，YYYY-MM-DD（且須為存在的日子）",
         },
         "enums": {
             "event_type": sorted(tax["event_types"]),
@@ -258,6 +344,14 @@ def build_schema(tax: dict) -> dict:
         },
         "notes": [
             "source_url 須為 http(s) 開頭的 URL",
+            "event_date 記的是**事件發生日**，不是抓取日也不是入庫日；報告或公告類事件"
+            "用它的發布日。晚於今天會 WARN（不擋），因為那通常是打錯或填了預定日程",
+            "companies 是這則事件的公司主體。**沒有公司主體（總體數據、政策、產業統計）"
+            "就寫空陣列 `[]`，不要省略欄位**——空陣列是「查過而沒有」，缺欄位是「沒人查過」，"
+            "兩者在表上要分得開",
+            "companies 刻意**沒有 enum**：公司集合是開放的，寫死一份清單只會讓新公司被擋在"
+            "門外。代價是同一家公司的兩種寫法（大小寫、全半形、中英文名）會變成兩條公司線，"
+            "由 position_table 的公司線一節把疑似同名的並排印出來，工具不判定它們是不是同一家",
             "investment_angle / collaboration_angle 出現台股四碼代號會產生 WARN"
             "（產品紅線：只寫鏈段、不出個股），不擋但需人判",
             "segment_roles 是鏈段角色座標系的詞彙；哪個鏈段是哪個角色寫在 taxonomy 的"
