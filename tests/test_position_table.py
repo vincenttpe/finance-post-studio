@@ -152,3 +152,27 @@ class FreshnessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrphanSegmentTests(unittest.TestCase):
+    """改名或併段會讓封存事件靜默掉出表——表看起來仍然完整，只是少了幾筆。"""
+
+    def test_orphan_segment_is_detected_and_printed(self):
+        events = [_event("晶圓代工"), _event("已經不存在的鏈段")]
+        data = scan(events, _TAX, ledger_dir="/nonexistent")
+        self.assertEqual(data["orphans"], ["已經不存在的鏈段"])
+        self.assertIn("已經不存在的鏈段", render(data))
+
+    def test_no_orphans_says_so_explicitly(self):
+        """0 個孤兒要印出來，不是留白——留白會被讀成「沒查」。"""
+        data = scan([_event("晶圓代工")], _TAX, ledger_dir="/nonexistent")
+        self.assertEqual(data["orphans"], [])
+        self.assertIn("0 個孤兒", render(data))
+
+    def test_real_archive_has_no_orphans(self):
+        """本 repo 的實際檔案庫不可以有孤兒。
+
+        2026-09-22 併段（機櫃與整機整合 → 伺服器 ODM）時就是靠這一項決定**不改名**：
+        封存事件裡有帶「伺服器 ODM」的，改名會讓它們掉出表。這條測試是那個決定的閘門。
+        """
+        self.assertEqual(scan()["orphans"], [])
