@@ -798,3 +798,39 @@ class CrossCheckPostTests(unittest.TestCase):
 
     def test_no_numbers_no_findings(self):
         self.assertEqual(cross_check_post("這篇沒有任何具體數字。", []), [])
+
+    def test_teardown_binding_line_is_not_body_text(self):
+        """綁定宣告列不是本文——不遮蔽的話，每一筆第三層綁定都會被誤判成寫死。
+
+        2026-09-22 第一次真實使用時踩到：導讀本文那一句有「指出」與「第三層」兩個
+        轉述標記、應該只是 WARN，卻因為素材拆解裡的「數字綁定：22% [evidence:…]」
+        那一列沒有轉述語而變成 FATAL。
+        """
+        text = (
+            "素材拆解\n"
+            f"- 數字綁定：40% [evidence:{_PID3}#capex]\n"
+            "\n"
+            f"某研究機構指出，該比重約為 40% [evidence:{_PID3}#capex]（第三層）。"
+        )
+        codes = _post_codes(text, [_post_record(_PID3, tier=3, quote="share was 40% of wafer input")])
+        self.assertIn(("WARN", "TIER_NOT_FIRST"), codes)
+        self.assertNotIn(("FATAL", "TIER_NOT_FIRST"), codes)
+
+    def test_registered_research_and_ir_domains(self):
+        """2026-09-22 人工裁定登錄：研究機構第二層、公司 IR 第一層。
+
+        裸網域就涵蓋子網域（derive_tier 會走父網域取最長匹配），所以
+        www.trendforce.com 與 investors.micron.com 不必各登錄一次。
+        ⚠️ globenewswire.com 刻意不登錄：那是任何人都能發稿的通訊社網域，
+        公司自己的新聞稿要引 micron.com 才拿得到第一層。
+        """
+        registry, suffixes = load_tier_registry(), load_tier_suffixes()
+        for url, tier in (
+            ("https://www.trendforce.com/presscenter/news/x.html", 2),
+            ("https://trendforce.com/x", 2),
+            ("https://investors.micron.com/static-files/x", 1),
+            ("https://www.micron.com/about", 1),
+            ("https://www.globenewswire.com/news-release/x.html", DEFAULT_TIER),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(derive_tier(url, registry, suffixes)[0], tier)

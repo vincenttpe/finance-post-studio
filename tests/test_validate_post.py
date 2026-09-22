@@ -589,3 +589,31 @@ class BindingSyntaxTests(unittest.TestCase):
 
     def test_remedy_exists_for_new_code(self):
         self.assertIn("NUM_UNBOUND", _REMEDIES)
+
+
+class EnglishCoverageTests(unittest.TestCase):
+    """本 skill 會出英文版（LinkedIn），偵測器只認中文等於對英文輸出全盲。"""
+
+    def test_english_disclaimer_is_recognised(self):
+        text = "Memory prices rose sharply this quarter. This is not investment advice.\n"
+        self.assertNotIn("NO_DISCLAIMER", _codes(text, bundle=False))
+
+    def test_disclaimer_match_is_case_insensitive(self):
+        """句首會大寫——`Not investment advice.` 與小寫是同一件事。"""
+        self.assertNotIn("NO_DISCLAIMER", _codes("Prices rose. Not investment advice.\n"))
+
+    def test_english_attribution_suppresses_num_no_source(self):
+        text = "According to TrendForce, the share reached 22% this year. Not investment advice.\n"
+        self.assertNotIn("NUM_NO_SOURCE", _codes(text))
+
+    def test_chinese_disclaimer_still_works(self):
+        self.assertNotIn("NO_DISCLAIMER", _codes("記憶體價格上升。非投資建議。\n"))
+
+    def test_hype_detection_is_still_chinese_only(self):
+        """**已知缺口，不是查過了沒事**：喊單字眼清單仍只有中文。
+
+        英文的 "guaranteed returns" 之類不會被偵測到。刻意不在這一輪擴充——
+        HYPE 是 WARN 級的語意判定，擴充要先量誤判率（FP 會讓人忽略這個碼）。
+        這條測試存在的目的是讓這個缺口有名字，而不是讓它被誤讀成已覆蓋。
+        """
+        self.assertNotIn("HYPE", _codes("This trade offers guaranteed returns. Not investment advice.\n"))

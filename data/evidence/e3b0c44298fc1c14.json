@@ -1,0 +1,23 @@
+{
+  "source": "www.globenewswire.com",
+  "retrieved_at": "2026-09-22T09:22:06+00:00",
+  "url": "https://www.globenewswire.com/news-release/2026/06/24/3317151/14450/en/micron-technology-inc-reports-record-results-for-the-third-quarter-of-fiscal-2026.html",
+  "final_url": "https://www.globenewswire.com/news-release/2026/06/24/3317151/14450/en/micron-technology-inc-reports-record-results-for-the-third-quarter-of-fiscal-2026.html",
+  "http_status": 0,
+  "source_tier": 3,
+  "tier_reason": "網域 www.globenewswire.com 未登錄，依最不利假設列第 3 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool)",
+    "authenticated": false
+  },
+  "context_key": "08bdd044f0827281",
+  "content_type": "",
+  "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "byte_len": 0,
+  "status": "FETCH_FAILED",
+  "failure": "EGRESS_BLOCKED",
+  "snapshot_path": ""
+}
