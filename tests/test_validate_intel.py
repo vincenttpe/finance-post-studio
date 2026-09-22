@@ -18,6 +18,7 @@ from validate_intel import (  # noqa: E402
     archive_items,
     load_taxonomy,
     main,
+    validate_taxonomy,
 )
 
 
@@ -333,3 +334,54 @@ class TestMissingPathArg(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------
+# taxonomy 自己：鏈段角色座標系的指派表
+# --------------------------------------------------------------------------
+
+def _tax(**overrides):
+    """處理過的 taxonomy（load_taxonomy 的輸出形狀），可逐鍵覆蓋。"""
+    base = {
+        "all_segments": {"晶圓代工", "記憶體"},
+        "segment_roles": {"scale_anchor": {"label": "規模錨點型"}},
+        "segment_role_assignments": {"晶圓代工": "scale_anchor", "記憶體": ""},
+    }
+    base.update(overrides)
+    return base
+
+
+def _tax_codes(tax):
+    return {f.code for f in validate_taxonomy(tax)}
+
+
+class TaxonomyRoleTableTests(unittest.TestCase):
+    def test_real_taxonomy_is_valid(self):
+        self.assertEqual(validate_taxonomy(load_taxonomy()), [])
+
+    def test_blank_assignment_is_legal(self):
+        """未指派是合法狀態——角色是人工判定，工具不代填。"""
+        self.assertEqual(validate_taxonomy(_tax()), [])
+
+    def test_missing_segment_is_fatal(self):
+        """漏列一段與未指派不是同一件事：漏列是沒人知道它要判，而那一段會從總表消失。"""
+        codes = _tax_codes(_tax(segment_role_assignments={"晶圓代工": ""}))
+        self.assertIn("ROLE_TABLE_INCOMPLETE", codes)
+
+    def test_unknown_segment_is_fatal(self):
+        codes = _tax_codes(
+            _tax(segment_role_assignments={"晶圓代工": "", "記憶體": "", "不存在的段": ""})
+        )
+        self.assertIn("ROLE_TABLE_UNKNOWN_SEGMENT", codes)
+
+    def test_unknown_role_value_is_fatal(self):
+        codes = _tax_codes(_tax(segment_role_assignments={"晶圓代工": "no_such_role", "記憶體": ""}))
+        self.assertIn("BAD_ROLE", codes)
+
+    def test_non_string_role_is_fatal(self):
+        codes = _tax_codes(_tax(segment_role_assignments={"晶圓代工": None, "記憶體": ""}))
+        self.assertIn("BAD_ROLE", codes)
+
+    def test_missing_tables_are_fatal(self):
+        codes = _tax_codes(_tax(segment_roles={}, segment_role_assignments=None))
+        self.assertIn("BAD_TAXONOMY", codes)

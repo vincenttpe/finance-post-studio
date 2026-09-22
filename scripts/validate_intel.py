@@ -88,7 +88,54 @@ def load_taxonomy(path: str = TAXONOMY_FILE) -> dict:
         "event_types": set(tax.get("event_types", [])),
         "regions": set(tax.get("regions", [])),
         "impact_directions": set(tax.get("impact_directions", [])),
+        "segment_roles": tax.get("segment_roles", {}),
+        "segment_role_assignments": tax.get("segment_role_assignments", {}),
+        "segment_role_axes": tax.get("segment_role_axes", []),
     }
+
+
+def validate_taxonomy(tax: dict) -> list[Finding]:
+    """驗 taxonomy 自己——角色座標系的指派表與 segments 必須逐段對齊。
+
+    為什麼要驗這個：角色指派是**人工判定**（空字串＝未指派），而漏列一段與未指派
+    長得不一樣——未指派是「還沒人判」，漏列是「沒人知道它要判」。少一列不會讓任何
+    現有檢查變紅，而缺的那一段會靜靜從定位總表上消失。
+    """
+    findings: list[Finding] = []
+    roles = tax.get("segment_roles") or {}
+    assignments = tax.get("segment_role_assignments")
+    if not isinstance(roles, dict) or not roles:
+        findings.append(Finding("FATAL", "BAD_TAXONOMY", "taxonomy 缺 segment_roles（角色詞彙表）"))
+    if not isinstance(assignments, dict):
+        findings.append(
+            Finding("FATAL", "BAD_TAXONOMY", "taxonomy 缺 segment_role_assignments（逐鏈段指派表）")
+        )
+        return findings
+    missing = sorted(tax["all_segments"] - set(assignments))
+    if missing:
+        findings.append(
+            Finding("FATAL", "ROLE_TABLE_INCOMPLETE",
+                    f"segment_role_assignments 漏列鏈段：{'、'.join(missing)}"
+                    "——漏列與未指派不是同一件事")
+        )
+    unknown = sorted(set(assignments) - tax["all_segments"])
+    if unknown:
+        findings.append(
+            Finding("FATAL", "ROLE_TABLE_UNKNOWN_SEGMENT",
+                    f"segment_role_assignments 列了不存在的鏈段：{'、'.join(unknown)}")
+        )
+    for segment, role in sorted(assignments.items()):
+        if not isinstance(role, str):
+            findings.append(
+                Finding("FATAL", "BAD_ROLE",
+                        f"segment_role_assignments[{segment!r}] 須為字串（未指派寫空字串）")
+            )
+        elif role and role not in roles:
+            findings.append(
+                Finding("FATAL", "BAD_ROLE",
+                        f"segment_role_assignments[{segment!r}] 值 {role!r} 不在 segment_roles")
+            )
+    return findings
 
 
 def _check_enums(idx: int, item: dict, tax: dict) -> list[Finding]:
@@ -213,6 +260,8 @@ def build_schema(tax: dict) -> dict:
             "source_url 須為 http(s) 開頭的 URL",
             "investment_angle / collaboration_angle 出現台股四碼代號會產生 WARN"
             "（產品紅線：只寫鏈段、不出個股），不擋但需人判",
+            "segment_roles 是鏈段角色座標系的詞彙；哪個鏈段是哪個角色寫在 taxonomy 的"
+            "segment_role_assignments，屬人工判定，item 不帶這個欄位",
         ],
     }
 
@@ -292,7 +341,9 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    findings = analyze_items(items, load_taxonomy())
+    tax = load_taxonomy()
+    # taxonomy 自己先驗：enum 的來源壞了，逐筆比對出來的綠燈沒有意義
+    findings = validate_taxonomy(tax) + analyze_items(items, tax)
     for f in findings:
         print(f"[{f.severity}] {f.code}: {f.message}", file=sys.stderr)
 
