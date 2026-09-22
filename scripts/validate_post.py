@@ -56,6 +56,60 @@ _HYPE = [
 _CTA_HINTS = [
     "買進", "賣出", "加碼", "減碼", "抄底", "快買", "快賣", "目標價", "上車",
 ]
+
+# --- 英文變體（本 skill 會出英文版 LinkedIn，中文清單對它完全盲） ---
+#
+# ⚠️ **中文那套比對方式不可以照搬**：中文沒有詞界，`text.find` 是唯一選擇；英文照做
+# 會把 `buy` 咬進 `buyers`。實測 `buy` 在一篇真實英文貼文裡命中 3 次，全部是 `buyers`。
+# 所以英文一律走 `\b` 詞界正則，且空白與連字號互通（`no-brainer` / `no brainer`、
+# `back up the truck` / `back-up-the-truck` 是同一個詞）。
+#
+# **收哪些詞是量出來的，不是想出來的**：候選字先跑過 repo 裡的真實英文語料
+# （證據紀錄引文、產能藍圖、事件檔案庫、實際發過的英文貼文）與一組合法分析句，
+# 命中合法句的一律不收，理由逐條記在 `_EN_REJECTED`。
+_HYPE_EN = [
+    "guaranteed return", "guaranteed profit", "guaranteed gains",
+    "can't lose", "cannot lose", "can't go wrong",
+    "risk-free return", "to the moon", "back up the truck",
+    "no-brainer", "sure thing", "easy money", "free money", "slam dunk",
+]
+_CTA_EN = [
+    "price target", "take profit", "load up", "accumulate",
+    "overweight", "underweight", "go long", "long position", "short position",
+]
+
+# **量到會誤報所以不收**，逐條記下理由——不寫下來的話，下一個人會「順手補上」，
+# 而補上之後誤報要再被發現一次。
+_EN_REJECTED = {
+    "moonshot": "Moonshot AI 是公司名，檔案庫裡已經有 2 筆（Kimi K3）",
+    "all in": "命中 `All in all`（句首轉折）與 `all-in cost`（全包成本）",
+    "buy": "命中 `Buy-side`（買方研究）——而 `buyers` 之類由詞界擋掉的不算在內",
+    "sell": "命中 `sell its stake`（敘述交易）與 `Sell-through`（通路出貨）",
+    "long": "命中 `long run`、`long-term`——單字在一般散文裡就是「久」",
+    "short": "命中 `Short-term`——同上",
+}
+
+
+def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """英文詞／片語的詞界正則。空白與連字號互通、撇號收直曲兩種、末字可帶複數 `s`。
+
+    三件事各有理由，都是實測逼出來的：
+
+      - **空白與連字號互通**：`no-brainer` 與 `no brainer` 是同一個詞。
+      - **撇號收兩種**：`can't` 經過編輯器或平台常變成 `can’t`，而**換了一個撇號的
+        喊單句看起來與原句一模一樣**。
+      - **末字可帶 `s`**：`\b` 之下 `guaranteed return` 咬不到 `guaranteed returns`，
+        而後者才是比較自然的講法；`price target` 與 `price targets` 同理。第一版漏了
+        這件事，對抗樣本裡的 `Guaranteed returns` 直接穿過去——**穿過去的樣子與
+        「這句沒問題」一模一樣**。
+    """
+    parts = [re.escape(tok) for tok in re.split(r"[\s\-]+", phrase) if tok]
+    body = r"[\s\-]+".join(parts).replace(re.escape("'"), "['\u2019]")
+    return re.compile(r"\b" + body + r"s?\b", re.IGNORECASE)
+
+
+_HYPE_EN_RE = [(w, _phrase_pattern(w)) for w in _HYPE_EN]
+_CTA_EN_RE = [(w, _phrase_pattern(w)) for w in _CTA_EN]
 # 免責語（任一出現即視為已標；放寬涵蓋常見變體，如「不構成投資或任何判斷建議」）。
 # **英文變體是必要的，不是放寬**：本 skill 會出英文版（LinkedIn），而只認中文字串
 # 等於對英文輸出全盲——一篇帶了 "This is not investment advice" 的貼文會被報缺免責，
@@ -351,12 +405,17 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     for idx, ch in find_residual(text):
         findings.append(Finding("FATAL", "PUNCT", f"半形標點 {ch!r}", _ctx(text, idx)))
 
-    # WARN: 喊單／保證
+    # WARN: 喊單／保證（中文子字串比對；英文走詞界正則，理由見 _HYPE_EN 上方註解）
     for word in _HYPE:
         start = 0
         while (pos := text.find(word, start)) != -1:
             findings.append(Finding("WARN", "HYPE", f"喊單/保證字眼「{word}」", _ctx(text, pos)))
             start = pos + len(word)
+    for word, pattern in _HYPE_EN_RE:
+        for m in pattern.finditer(text):
+            findings.append(
+                Finding("WARN", "HYPE", f"喊單/保證字眼 {m.group()!r}（英文清單 {word!r}）", _ctx(text, m.start()))
+            )
 
     # WARN: 缺免責（post-formats.md：每篇各帶一句。bundle 逐平台驗；
     # 無平台標題或單篇模式退回全文檢查）
@@ -420,6 +479,12 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
         while (pos := text.find(word, start)) != -1:
             findings.append(Finding("INFO", "CTA", f"買賣指令類「{word}」（請人判是否為自身建議）", _ctx(text, pos)))
             start = pos + len(word)
+    for word, pattern in _CTA_EN_RE:
+        for m in pattern.finditer(text):
+            findings.append(
+                Finding("INFO", "CTA", f"買賣指令類 {m.group()!r}（英文清單 {word!r}，請人判是否為自身建議）",
+                        _ctx(text, m.start()))
+            )
 
     # INFO: hashtag 數量（LinkedIn 上限 0–2，其餘平台不堆砌）
     hashtags = _HASHTAG.findall(text)

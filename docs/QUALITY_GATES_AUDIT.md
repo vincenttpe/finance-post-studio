@@ -95,9 +95,9 @@ GET /repos/vincenttpe/finance-post-studio   -> private = True
 
 | 機制 | 狀態 | 證據 |
 |------|------|------|
-| 單元測試 | ✅ 存在且全綠，❌ **無自動執行** | `tests/` 五檔 993 行 vs `scripts/` 五檔 1,414 行；**實測 129 tests OK / 0.014s** |
+| 單元測試 | ✅ 存在且全綠（CI 已接，見下） | **以下為 2026-09-01 稽核當時的快照**：`tests/` 五檔 993 行 vs `scripts/` 五檔 1,414 行、129 tests OK / 0.014s。⚠️ 快照不隨 repo 更新，要現況請自己跑 `python3 -m unittest discover -s tests` |
 | 啟動路徑模擬 | ✅ 正確 | 測試以 `sys.path.insert(…, "scripts")` 模擬 `python3 scripts/x.py` 的 `sys.path[0]`，與真實執行方式一致 |
-| 涵蓋的檢查碼 | ✅ **12/12 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE MISSING_PLATFORM NO_DISCLAIMER NO_TIER PUNCT PUNCT_QUOTE THREADS_LEN` |
+| 涵蓋的檢查碼 | ✅ **14/14 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE MISSING_PLATFORM NO_DISCLAIMER NO_TIER NUM_NO_SOURCE NUM_UNBOUND PUNCT PUNCT_QUOTE THREADS_LEN`。⚠️ 這一列是**現況**不是快照，由 `RemedyCoverageTests` 核對：碼加了而這一列沒跟上就紅——本列已經過期過一次（停在 12 碼而實際 14） |
 | 遮蔽機制反向測試 | ⚠ **僅 WARN 級** | 涵蓋 `BULLET`（`tests/test_validate_post.py:185`）、`HYPE`（`:194`）、`:154`；**FATAL 三碼未涵蓋**，見 F2 |
 
 **測試量體與品質都不差**，唯一問題是它們只在有人手動跑時存在。
