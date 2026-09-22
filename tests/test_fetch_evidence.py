@@ -798,3 +798,20 @@ class CrossCheckPostTests(unittest.TestCase):
 
     def test_no_numbers_no_findings(self):
         self.assertEqual(cross_check_post("這篇沒有任何具體數字。", []), [])
+
+    def test_teardown_binding_line_is_not_body_text(self):
+        """綁定宣告列不是本文——不遮蔽的話，每一筆第三層綁定都會被誤判成寫死。
+
+        2026-09-22 第一次真實使用時踩到：導讀本文那一句有「指出」與「第三層」兩個
+        轉述標記、應該只是 WARN，卻因為素材拆解裡的「數字綁定：22% [evidence:…]」
+        那一列沒有轉述語而變成 FATAL。
+        """
+        text = (
+            "素材拆解\n"
+            f"- 數字綁定：40% [evidence:{_PID3}#capex]\n"
+            "\n"
+            f"某研究機構指出，該比重約為 40% [evidence:{_PID3}#capex]（第三層）。"
+        )
+        codes = _post_codes(text, [_post_record(_PID3, tier=3, quote="share was 40% of wafer input")])
+        self.assertIn(("WARN", "TIER_NOT_FIRST"), codes)
+        self.assertNotIn(("FATAL", "TIER_NOT_FIRST"), codes)

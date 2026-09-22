@@ -53,10 +53,10 @@ DEFAULT_SNAPSHOT_DIR = os.path.join(_REPO_DIR, "data", "snapshots")
 # `validate_post.py` 定義，本檔只加「紀錄層」的查核。兩邊各寫一份正則的話，語法就會
 # 漂移成「守門說綁到了、查核說沒綁」，而那種不一致兩邊都印得出綠燈。
 try:
-    from validate_post import _ATTRIBUTION, normalize_quant, scan_bindings
+    from validate_post import _ATTRIBUTION, _mask_teardown, normalize_quant, scan_bindings
 except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from validate_post import _ATTRIBUTION, normalize_quant, scan_bindings
+    from validate_post import _ATTRIBUTION, _mask_teardown, normalize_quant, scan_bindings
 
 USER_AGENT = "finance-post-studio/1.0 (personal content research tool)"
 TIMEOUT_SECONDS = 25
@@ -780,12 +780,16 @@ def _contains_number(haystack: str, value: str) -> bool:
 
 
 def _sentences_of(text: str, raw: str) -> list[str]:
-    """本文裡所有含這個數字的句子。
+    """**本文**裡所有含這個數字的句子。
 
     **不是只取第一句**：同一個數字綁同一筆來源可能出現多次（一次轉述、一次寫死），
     綁定在語法層是去重的，所以只看第一句的話，後面那句寫死第三層數字不會被看見。
+
+    **素材拆解先遮蔽**：綁定宣告列長得像「數字綁定：22% [evidence:…]」，沒有轉述語，
+    掃進來就會讓每一筆第三層綁定都判成「寫成本文的事實」——而那一列根本不是本文，
+    它是宣告本身。2026-09-22 第一次真實使用時踩到。
     """
-    return [seg for seg in _SENTENCE_SPLIT.split(text) if raw in seg]
+    return [seg for seg in _SENTENCE_SPLIT.split(_mask_teardown(text)) if raw in seg]
 
 
 def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") -> list[Finding]:

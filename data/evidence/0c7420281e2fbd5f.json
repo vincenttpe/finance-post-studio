@@ -1,0 +1,23 @@
+{
+  "source": "www.sec.gov",
+  "retrieved_at": "2026-09-22T09:21:16+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0002120882/000119312526299963/d32785d424b4.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/0002120882/000119312526299963/d32785d424b4.htm",
+  "http_status": 403,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool)",
+    "authenticated": false
+  },
+  "context_key": "08bdd044f0827281",
+  "content_type": "text/html",
+  "content_sha256": "0c7420281e2fbd5f0a0f97314417f7c9a54df5012aa20eb02f6abc2abeb525f0",
+  "byte_len": 4819,
+  "status": "FETCH_FAILED",
+  "failure": "HTTP_FORBIDDEN",
+  "snapshot_path": "data/snapshots/0c7420281e2fbd5f0a0f97314417f7c9a54df5012aa20eb02f6abc2abeb525f0.raw"
+}
