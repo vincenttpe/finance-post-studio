@@ -167,7 +167,15 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_intel.py /tmp/items.json --archive
    ```
-   FATAL（缺欄/enum 錯/層級錯）必修；TICKER_HINT WARN 人判——**投資/協作視角只寫鏈段、不出個股**是產品紅線。
+   FATAL（缺欄/enum 錯/層級錯/`event_date` 格式錯）必修；WARN 人判兩件：TICKER_HINT
+   ——**投資/協作視角只寫鏈段、不出個股**是產品紅線；FUTURE_DATE——日期晚於今天。
+
+   **兩個欄位容易填錯**：`event_date` 是**事件發生日**（報告與公告用發布日），不是抓取日
+   也不是入庫日，格式只收 `YYYY-MM-DD`。`companies` 是這則事件的公司主體，**沒有主體
+   （總體數據、政策、產業統計）就寫空陣列 `[]`，不可以省略欄位**——空陣列是「查過而沒有」，
+   缺欄位是「沒人查過」，兩者在 `docs/POSITION_TABLE.md` 的公司線一節要分得開。公司名
+   刻意沒有 enum，所以**沿用檔案庫裡已經在用的寫法**：換一種寫法會多出一條公司線，
+   而折疊提示只看得出大小寫與全半形的差異，看不出「台積電 vs TSMC」。
 2. 判讀通過後自動封存 `data/intel_log.jsonl`（source_url 去重），累積跨期事件庫；
    寫「事件解碼」時可回讀檔案庫對照前幾期訊號。
 

@@ -17,11 +17,13 @@
 併入伺服器 ODM——原委寫在 taxonomy 的註解與本表表尾。
 
 **四個誠實缺口**（印在表尾，不只寫在這裡）：
-  1. 事件 schema **沒有日期欄**，所以「最近一筆」＝入庫序最後一筆，不是時間最後一筆。
+  1. `event_date` 於 2026-09-22 加入 schema，**加欄位之前入庫的那些沒有日期**，那些鏈段的
+     「最近一筆」仍是入庫序最後一筆；第四節逐段印出它憑的是日期還是入庫序。混排不做。
+     那幾筆刻意不回填——猜出來的日期排進時間軸之後，看起來仍然是條時間軸。
   2. 事件數 0 只代表這個檔案庫裡沒有，不代表那個鏈段沒事發生——入庫要有人跑
      `validate_intel.py --archive`。
-  3. `post-formats.md` 定義的定位總表單位是**公司線**，而事件 schema 沒有公司欄，
-     所以本表是**鏈段層級**。要做公司線版本得先加欄位，不是把鏈段表改個標題。
+  3. `companies`（同日加入）讓公司線做得出來，但**公司名沒有 enum**，所以同一家公司的
+     兩種寫法就是兩條線。折疊提示只看大小寫／全半形／空白，折不掉「台積電 vs TSMC」。
   4. 產能藍圖檔案（`data/capacity_ledger/`）是公司層級的，與鏈段的對應**沒有機械依據**，
      所以只列檔案、不猜對應。
 
@@ -38,6 +40,7 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_DIR = os.path.dirname(_SCRIPT_DIR)
@@ -50,10 +53,10 @@ _TITLE_WIDTH = 30
 _UNASSIGNED = "未指派"
 
 try:
-    from validate_intel import load_taxonomy
+    from validate_intel import load_taxonomy, parse_event_date
 except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, _SCRIPT_DIR)
-    from validate_intel import load_taxonomy
+    from validate_intel import load_taxonomy, parse_event_date
 
 
 class LogError(Exception):
@@ -90,6 +93,96 @@ def _truncate(text: str) -> str:
 def _cell(text: str) -> str:
     """表格欄位轉義：管線符號會把一格切成兩格，而切開後的表看起來仍然像表。"""
     return _truncate(text).replace("|", "\\|")
+
+
+def _date_state(event: dict) -> tuple[str, object]:
+    """回傳 (狀態, 值)。三種狀態刻意分開，**不可以併成一個「沒有日期」**。
+
+      - `"ok"`：值是合法的 `YYYY-MM-DD`，第二項是 `date`
+      - `"absent"`：**沒有這個鍵**——加欄位之前入庫的，沒有人填過
+      - `"bad"`：有鍵而值不合法——檔案庫裡有壞值（`validate_intel` 擋得住新的，
+        擋不住已經躺在裡面的）
+
+    把 `absent` 與 `bad` 混成同一格，就是把「還沒填」與「填錯了」印成同一件事。
+    """
+    if "event_date" not in event:
+        return ("absent", None)
+    parsed = parse_event_date(event.get("event_date"))
+    return ("ok", parsed) if parsed else ("bad", event.get("event_date"))
+
+
+def _alias_key(name: str) -> str:
+    """公司名的折疊鍵：NFKC＋去空白＋casefold。
+
+    只折得掉**寫法**上的差異（全半形、大小寫、多餘空白），折不掉「台積電 vs TSMC」。
+    所以它產生的是**待人看的提示**，不是判定。
+    """
+    return "".join(unicodedata.normalize("NFKC", name).split()).casefold()
+
+
+def _latest(hits: list[dict]) -> tuple[dict | None, str]:
+    """回傳 (最近一筆, 依據)。依據是 `"日期"` 或 `"入庫序"`，**一定印出來**。
+
+    **混排是不可以的**：只要有一筆沒有合法日期，整段就退回入庫序並說明。按日期排一半、
+    按入庫序排一半得出的「最近一筆」是兩種順序的混合體，而它印出來與真的最近一筆
+    長得一模一樣。
+    """
+    if not hits:
+        return (None, "—")
+    states = [_date_state(event) for event in hits]
+    if any(state != "ok" for state, _ in states):
+        return (hits[-1], "入庫序")
+    # 同一天的多筆以入庫序在後者為準（次序鍵的第二項），結果才是穩定的
+    best = max(enumerate(hits), key=lambda pair: (states[pair[0]][1], pair[0]))
+    return (best[1], "日期")
+
+
+def scan_companies(events: list[dict]) -> dict:
+    """公司線：把事件按 `companies` 併起來。**單位是公司，不是鏈段。**
+
+    三個數字分開算，因為它們的意思不一樣：
+
+      - `pre_schema`：**沒有 companies 鍵**的事件——加欄位之前入庫的，沒有人查過
+      - `no_subject`：`companies` 是空陣列——**查過而這則沒有公司主體**（總體數據、政策）
+      - `rows`：真的有公司主體的那些
+
+    前兩個併成一個「沒有公司」會讓「查過的零」與「沒查」長得一模一樣。
+    """
+    pre_schema = [e for e in events if "companies" not in e]
+    listed = [e for e in events if "companies" in e]
+    no_subject = [e for e in listed if not (e.get("companies") or [])]
+
+    hits: dict[str, list[dict]] = {}
+    for event in listed:
+        for raw in event.get("companies") or []:
+            hits.setdefault(str(raw), []).append(event)
+
+    rows = []
+    for name in sorted(hits):
+        events_of = hits[name]
+        segments: list[str] = []
+        for event in events_of:
+            for seg in event.get("taiwan_segments") or []:
+                if str(seg) not in segments:
+                    segments.append(str(seg))
+        rows.append({
+            "company": name,
+            "count": len(events_of),
+            "segments": segments,
+            "latest": _latest(events_of)[0],
+        })
+
+    groups: dict[str, list[str]] = {}
+    for name in hits:
+        groups.setdefault(_alias_key(name), []).append(name)
+    alias_hints = [sorted(v) for v in groups.values() if len(v) > 1]
+
+    return {
+        "rows": rows,
+        "pre_schema": len(pre_schema),
+        "no_subject": len(no_subject),
+        "alias_hints": sorted(alias_hints),
+    }
 
 
 def ledger_files(ledger_dir: str = DEFAULT_LEDGER_DIR) -> list[tuple[str, str]]:
@@ -136,6 +229,7 @@ def scan(
                 key = str(event.get("impact_direction", ""))
                 directions[key] = directions.get(key, 0) + 1
             assigned = assignments.get(segment, "")
+            latest, latest_basis = _latest(hits)
             rows.append({
                 "industry": chain.get("label", industry_key),
                 "segment": segment,
@@ -144,12 +238,14 @@ def scan(
                 "basis": basis.get(segment, ""),
                 "count": len(hits),
                 "directions": directions,
-                "latest": hits[-1] if hits else None,
+                "latest": latest,
+                "latest_basis": latest_basis,
             })
     known = {seg for chain in tax["industries"].values() for seg in chain.get("segments", [])}
     used: set[str] = set()
     for event in events:
         used |= {str(seg) for seg in (event.get("taiwan_segments") or [])}
+    states = [_date_state(event)[0] for event in events]
     return {
         "rows": rows,
         "roles": roles,
@@ -157,6 +253,10 @@ def scan(
         "event_total": len(events),
         "ledger": ledger_files(ledger_dir),
         "orphans": sorted(used - known),
+        "dated": states.count("ok"),
+        "date_absent": states.count("absent"),
+        "date_bad": states.count("bad"),
+        "companies": scan_companies(events),
     }
 
 
@@ -173,6 +273,7 @@ def render(data: dict | None = None) -> str:
     rows = data["rows"]
     assigned = [r for r in rows if r["role_key"]]
     with_events = [r for r in rows if r["count"]]
+    companies = data["companies"]
 
     lines = [
         "# 鏈段定位總表（機器產生）",
@@ -187,6 +288,10 @@ def render(data: dict | None = None) -> str:
         f"- 鏈段共 {len(rows)} 段；**已指派角色 {len(assigned)} 段、未指派 {len(rows) - len(assigned)} 段**",
         f"- 檔案庫事件共 {data['event_total']} 筆；有事件的鏈段 {len(with_events)} 段、"
         f"無事件 {len(rows) - len(with_events)} 段",
+        f"- 事件日期：**有日期 {data['dated']} 筆**、加欄位前入庫（無 `event_date` 鍵）"
+        f"{data['date_absent']} 筆、值不合法 {data['date_bad']} 筆",
+        f"- 公司線 {len(companies['rows'])} 條；無公司主體（`companies` 為空陣列）"
+        f"{companies['no_subject']} 筆、加欄位前入庫 {companies['pre_schema']} 筆",
         f"- 角色詞彙 {len(data['roles'])} 種；產能藍圖檔案 {len(data['ledger'])} 份",
         "",
         "## 二、角色座標系（兩軸）",
@@ -218,26 +323,75 @@ def render(data: dict | None = None) -> str:
         "",
         "## 四、定位總表",
         "",
-        "| 鏈 | 鏈段 | 角色 | 事件 | 影響方向 | 最近一筆（入庫序） | 下一個訊號 |",
+        "> 「最近一筆」那一欄的括號印的是**憑什麼最近**：`日期` 表示該段每一筆都有合法的",
+        "> `event_date`、取日期最大的那一筆；`入庫序` 表示該段至少有一筆沒有日期，整段"
+        "> 因此退回入庫順序的最後一筆。**混排不做**——按日期排一半、按入庫序排一半得出的",
+        "> 「最近」印出來與真的最近長得一模一樣。",
+        "",
+        "| 鏈 | 鏈段 | 角色 | 事件 | 影響方向 | 最近一筆（依據） | 下一個訊號 |",
         "|---|---|---|---|---|---|---|",
     ])
     for row in rows:
         latest = row["latest"]
+        title = f"{_cell(latest['title'])}（{row['latest_basis']}）" if latest else "—"
         lines.append(
             f"| {row['industry']} | {row['segment']} | {row['role'] or _UNASSIGNED} "
             f"| {row['count']} | {_directions_cell(row['directions'])} "
-            f"| {_cell(latest['title']) if latest else '—'} "
+            f"| {title} "
             f"| {_cell(latest.get('next_signal', '')) if latest else '—'} |"
         )
 
-    lines.extend(["", "## 五、產能藍圖檔案", ""])
+    lines.extend([
+        "",
+        "## 五、公司線",
+        "",
+        "> `post-formats.md` 的追蹤日誌體要的是「各公司線的當期裁決並排對照」。事件 schema "
+        "於 2026-09-22 加了 `companies` 欄之後這一節才做得出來；在那之前本表只到鏈段層級。",
+        "> ⚠️ **公司名沒有 enum**（公司集合是開放的，寫死清單只會把新公司擋在門外），所以"
+        "同一家公司的兩種寫法會變成兩條線。下方的折疊提示只看**寫法**上的差異。",
+        "",
+    ])
+    if companies["rows"]:
+        lines.extend(["| 公司 | 事件 | 觸及鏈段 | 最近一筆 |", "|---|---|---|---|"])
+        for row in companies["rows"]:
+            latest = row["latest"]
+            lines.append(
+                f"| {_cell(row['company'])} | {row['count']} "
+                f"| {'、'.join(row['segments']) or '—'} "
+                f"| {_cell(latest['title']) if latest else '—'} |"
+            )
+    else:
+        lines.append(
+            f"（**還沒有任何一條公司線**：{companies['pre_schema']} 筆封存事件是加欄位之前"
+            f"入庫的、沒有 `companies` 鍵，另有 {companies['no_subject']} 筆查過而沒有公司主體。"
+            "⚠️ 這兩個數字刻意分開——**空著的欄位與「查過而沒有」長得一模一樣**。"
+            "加欄位之前那幾筆不代填：公司主體讀得出來，但代填會讓「有人查過」這件事失真。）"
+        )
+
+    lines.extend(["", "### 公司名折疊提示（寫法漂移）", ""])
+    if companies["alias_hints"]:
+        lines.append(
+            f"⚠️ **{len(companies['alias_hints'])} 組寫法只差大小寫、全半形或空白**，"
+            "很可能是同一家公司被拆成兩條線："
+        )
+        lines.extend(
+            "- " + "、".join(f"`{name}`" for name in group) for group in companies["alias_hints"]
+        )
+        lines.append("**工具不判定它們是不是同一家**，也不會自動合併——請人看過再改資料。")
+    else:
+        lines.append(
+            "沒有折疊後相同的公司名（0 組）。⚠️ **這一項折不掉「台積電 vs TSMC」**"
+            "——中英文名或簡稱對照不在它的能力範圍內，0 組不等於沒有重複的公司線。"
+        )
+
+    lines.extend(["", "## 六、產能藍圖檔案", ""])
     if data["ledger"]:
         lines.extend(["| 檔案 | 標題 |", "|---|---|"])
         lines.extend(f"| `{name}` | {_cell(title)} |" for name, title in data["ledger"])
     else:
         lines.append("（`data/capacity_ledger/` 沒有檔案）")
 
-    lines.extend(["", "## 六、孤兒鏈段名（改名與併段的靜默失效偵測）", ""])
+    lines.extend(["", "## 七、孤兒鏈段名（改名與併段的靜默失效偵測）", ""])
     if data["orphans"]:
         lines.append(
             f"⚠️ **{len(data['orphans'])} 個鏈段名只存在於封存事件裡、taxonomy 已經沒有它們**："
@@ -252,16 +406,21 @@ def render(data: dict | None = None) -> str:
 
     lines.extend([
         "",
-        "## 七、這張表看不到什麼",
+        "## 八、這張表看不到什麼",
         "",
-        "1. **沒有時間軸。** 事件 schema 沒有日期欄，所以「最近一筆」是**入庫序**的最後一筆，"
-        "不是時間上最後發生的那一筆。要有時間軸得先加欄位。",
+        "1. **時間軸只蓋得到有日期的那些。** 事件 schema 於 2026-09-22 加了 `event_date`，"
+        "所以新入庫的事件排得出時間先後；**加欄位之前入庫的沒有日期，那些鏈段的「最近一筆」"
+        "仍然是入庫序的最後一筆**，第四節逐段印出它憑的是哪一種。⚠️ 那幾筆**刻意不回填**"
+        "——真正的事件發生日要回去讀原始來源才知道，而猜出來的日期會排進時間軸，"
+        "排錯的時間軸看起來仍然是條時間軸。",
         "2. **事件數 0 不等於那個鏈段沒事發生**，只代表這個檔案庫裡沒有——入庫要有人跑 "
         "`validate_intel.py --archive`。",
-        "3. **單位是鏈段，不是公司線。** `references/post-formats.md` 的追蹤日誌體寫的是「各線"
-        "一句話定位」，而事件 schema 沒有公司欄位，所以這裡只做得到鏈段層級。"
-        "要做公司線版本得先加欄位，**不是把這張表改個標題**。",
-        "4. **產能藍圖與鏈段的對應沒有機械依據**（檔案是公司層級的），所以第五節只列檔案、不猜對應。",
+        "3. **公司線的單位是字串，不是實體。** `companies` 欄（2026-09-22 加）讓第五節做得出"
+        "公司層級的並排，但公司名沒有 enum，所以**兩種寫法就是兩條線**。折疊提示只看大小寫、"
+        "全半形與空白；中英文名、簡稱與母子公司對照一律看不到，**0 組提示不等於沒有重複的"
+        "公司線**。也沒有任何機制保證 `companies` 與 `taiwan_segments` 對得上——"
+        "那一欄記的是「這則事件裡出現哪些公司」，不是「這家公司屬於哪個鏈段」。",
+        "4. **產能藍圖與鏈段的對應沒有機械依據**（檔案是公司層級的），所以第六節只列檔案、不猜對應。",
         "5. **角色是判定不是計算。** 判準在第二節、逐格依據在第三節。工具不會自動填，也不會"
         "驗依據對不對——它只驗「有指派就要有依據」。這個 repo 沒有鏈段層級的規模與成長率數據，"
         "機器算就是憑空造數字。",

@@ -19,6 +19,8 @@ def _item(**overrides) -> dict:
         "title": "Example event",
         "source_url": _URL,
         "source_tier": 3,
+        "event_date": "2026-08-17",
+        "companies": ["Example Corp"],
         "event_type": "capex",
         "regions": ["US", "TW"],
         "industries": ["semiconductor"],
@@ -33,6 +35,20 @@ def _item(**overrides) -> dict:
     }
     base.update(overrides)
     return base
+
+
+class FixtureContractTest(unittest.TestCase):
+    """本檔的 `_item()` 與 `validate_intel.REQUIRED_FIELDS` 必須同步。
+
+    這份 fixture 是第二份寫死必填欄位的地方（另一份在 `test_validate_intel.py`）。
+    加欄位時漏改這一份，本檔所有測試會一起紅在 `MISSING_FIELD` 上——訊息指向 fixture
+    而不是被測的行為，查起來會繞一圈。這條測試讓那件事一句話講完。
+    """
+
+    def test_fixture_covers_every_required_field(self):
+        from validate_intel import REQUIRED_FIELDS
+
+        self.assertEqual(set(_item()), set(REQUIRED_FIELDS))
 
 
 def _evidence_dir(tmp: str, **overrides) -> str:
