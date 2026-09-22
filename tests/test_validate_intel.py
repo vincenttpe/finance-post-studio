@@ -346,6 +346,7 @@ def _tax(**overrides):
         "all_segments": {"晶圓代工", "記憶體"},
         "segment_roles": {"scale_anchor": {"label": "規模錨點型"}},
         "segment_role_assignments": {"晶圓代工": "scale_anchor", "記憶體": ""},
+        "segment_role_assignment_basis": {"晶圓代工": "量體與不可替代性", "記憶體": ""},
     }
     base.update(overrides)
     return base
@@ -384,4 +385,26 @@ class TaxonomyRoleTableTests(unittest.TestCase):
 
     def test_missing_tables_are_fatal(self):
         codes = _tax_codes(_tax(segment_roles={}, segment_role_assignments=None))
+        self.assertIn("BAD_TAXONOMY", codes)
+
+    def test_basis_keys_must_match_assignments(self):
+        """少一格依據，就是有一個指派沒人知道憑什麼。"""
+        codes = _tax_codes(_tax(segment_role_assignment_basis={"晶圓代工": "量體"}))
+        self.assertIn("ROLE_BASIS_MISMATCH", codes)
+
+    def test_assigned_role_without_basis_is_fatal(self):
+        """**填好的格子與算出來的格子長得一樣**，依據是唯一分得開的東西。"""
+        codes = _tax_codes(_tax(segment_role_assignment_basis={"晶圓代工": "  ", "記憶體": ""}))
+        self.assertIn("ROLE_WITHOUT_BASIS", codes)
+
+    def test_unassigned_segment_needs_no_basis(self):
+        """未指派的格子不必有依據——沒判的東西沒有依據可寫。"""
+        tax = _tax(
+            segment_role_assignments={"晶圓代工": "", "記憶體": ""},
+            segment_role_assignment_basis={"晶圓代工": "", "記憶體": ""},
+        )
+        self.assertEqual(validate_taxonomy(tax), [])
+
+    def test_missing_basis_table_is_fatal(self):
+        codes = _tax_codes(_tax(segment_role_assignment_basis=None))
         self.assertIn("BAD_TAXONOMY", codes)

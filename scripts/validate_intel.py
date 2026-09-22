@@ -91,6 +91,7 @@ def load_taxonomy(path: str = TAXONOMY_FILE) -> dict:
         "segment_roles": tax.get("segment_roles", {}),
         "segment_role_assignments": tax.get("segment_role_assignments", {}),
         "segment_role_axes": tax.get("segment_role_axes", []),
+        "segment_role_assignment_basis": tax.get("segment_role_assignment_basis", {}),
     }
 
 
@@ -124,6 +125,26 @@ def validate_taxonomy(tax: dict) -> list[Finding]:
             Finding("FATAL", "ROLE_TABLE_UNKNOWN_SEGMENT",
                     f"segment_role_assignments 列了不存在的鏈段：{'、'.join(unknown)}")
         )
+    basis = tax.get("segment_role_assignment_basis")
+    if not isinstance(basis, dict):
+        findings.append(
+            Finding("FATAL", "BAD_TAXONOMY", "taxonomy 缺 segment_role_assignment_basis（逐格依據）")
+        )
+    elif set(basis) != set(assignments):
+        findings.append(
+            Finding("FATAL", "ROLE_BASIS_MISMATCH",
+                    "segment_role_assignment_basis 的鍵必須與 segment_role_assignments 完全相同"
+                    "——少一格就是有一個指派沒人知道憑什麼")
+        )
+    else:
+        for segment, role in sorted(assignments.items()):
+            if role and not str(basis.get(segment, "")).strip():
+                findings.append(
+                    Finding("FATAL", "ROLE_WITHOUT_BASIS",
+                            f"{segment!r} 指派了角色卻沒有寫依據——填好的格子與算出來的格子長得一樣，"
+                            "依據是唯一分得開的東西")
+                )
+
     for segment, role in sorted(assignments.items()):
         if not isinstance(role, str):
             findings.append(

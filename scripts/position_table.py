@@ -7,11 +7,12 @@
 一份用同一組欄位並排十一個市場、另一份用三軸把企業分成四個梯隊）。
 所以欄位固定在這支程式裡，每一段都出現，沒有事件的段也出現。
 
-**哪些是算的、哪些是人判的**：事件數、影響方向分布、最近一筆、下一個訊號都從
-`data/intel_log.jsonl` 算；**角色一格都不代填**——角色指派寫在
-`scripts/taiwan_supply_chain.json` 的 `segment_role_assignments`（空字串＝未指派），
-由 `validate_intel.validate_taxonomy` 擋掉漏列與非法值。這個 repo 裡沒有鏈段層級的
-規模與成長率數據，機器算就是憑空造數字。
+**哪些是算的、哪些是判的**：事件數、影響方向分布、最近一筆、下一個訊號都從
+`data/intel_log.jsonl` 算；**角色一格都不是算出來的**——指派與逐格依據寫在
+`scripts/taiwan_supply_chain.json` 的 `segment_role_assignments` 與
+`segment_role_assignment_basis`（空字串＝未指派），由 `validate_intel.validate_taxonomy`
+擋掉漏列、非法值，以及**有指派卻沒有依據**。這個 repo 裡沒有鏈段層級的規模與成長率
+數據，機器算就是憑空造數字；依據欄是「填好的格子」與「算出來的格子」唯一分得開的地方。
 
 **四個誠實缺口**（印在表尾，不只寫在這裡）：
   1. 事件 schema **沒有日期欄**，所以「最近一筆」＝入庫序最後一筆，不是時間最後一筆。
@@ -117,6 +118,7 @@ def scan(
     tax = load_taxonomy() if tax is None else tax
     roles = tax["segment_roles"]
     assignments = tax["segment_role_assignments"]
+    basis = tax.get("segment_role_assignment_basis") or {}
 
     rows: list[dict] = []
     for industry_key, chain in tax["industries"].items():
@@ -132,6 +134,7 @@ def scan(
                 "segment": segment,
                 "role": roles.get(assigned, {}).get("label", "") if assigned else "",
                 "role_key": assigned,
+                "basis": basis.get(segment, ""),
                 "count": len(hits),
                 "directions": directions,
                 "latest": hits[-1] if hits else None,
@@ -164,7 +167,8 @@ def render(data: dict | None = None) -> str:
         "",
         "> 由 `python3 scripts/position_table.py --write` 產生，`--check` 防過期（有測試在顧）。",
         "> **不要手改這個檔案**：欄位固定在程式裡，手改的那一列會在下次重新產生時消失。",
-        "> 角色要指派的話改 `scripts/taiwan_supply_chain.json` 的 `segment_role_assignments`。",
+        "> 角色要改就改 `scripts/taiwan_supply_chain.json` 的 `segment_role_assignments` 與"
+        "`segment_role_assignment_basis`（兩者要一起改，只改一邊會被閘門擋下來）。",
         "",
         "## 一、現況",
         "",
@@ -183,9 +187,26 @@ def render(data: dict | None = None) -> str:
 
     lines.extend([
         "",
-        "## 三、定位總表",
+        "## 三、角色指派與依據",
         "",
-        "| 鏈 | 鏈段 | 角色（人工） | 事件 | 影響方向 | 最近一筆（入庫序） | 下一個訊號 |",
+        "> 指派是**判定不是計算**。這個 repo 沒有鏈段層級的規模與成長率數據，工具不會自動填；",
+        "> 下表的值與依據寫在 `scripts/taiwan_supply_chain.json`，要推翻就改那裡。",
+        "> 依據欄空著而角色有值會被 `validate_intel.validate_taxonomy` 擋下來——"
+        "**填好的格子與算出來的格子長得一樣，依據是唯一分得開的東西**。",
+        "",
+        "| 鏈段 | 角色 | 依據 |",
+        "|---|---|---|",
+    ])
+    for row in rows:
+        lines.append(
+            f"| {row['segment']} | {row['role'] or _UNASSIGNED} | {row['basis'] or '—'} |"
+        )
+
+    lines.extend([
+        "",
+        "## 四、定位總表",
+        "",
+        "| 鏈 | 鏈段 | 角色 | 事件 | 影響方向 | 最近一筆（入庫序） | 下一個訊號 |",
         "|---|---|---|---|---|---|---|",
     ])
     for row in rows:
@@ -197,7 +218,7 @@ def render(data: dict | None = None) -> str:
             f"| {_cell(latest.get('next_signal', '')) if latest else '—'} |"
         )
 
-    lines.extend(["", "## 四、產能藍圖檔案", ""])
+    lines.extend(["", "## 五、產能藍圖檔案", ""])
     if data["ledger"]:
         lines.extend(["| 檔案 | 標題 |", "|---|---|"])
         lines.extend(f"| `{name}` | {_cell(title)} |" for name, title in data["ledger"])
@@ -206,7 +227,7 @@ def render(data: dict | None = None) -> str:
 
     lines.extend([
         "",
-        "## 五、這張表看不到什麼",
+        "## 六、這張表看不到什麼",
         "",
         "1. **沒有時間軸。** 事件 schema 沒有日期欄，所以「最近一筆」是**入庫序**的最後一筆，"
         "不是時間上最後發生的那一筆。要有時間軸得先加欄位。",
@@ -215,9 +236,14 @@ def render(data: dict | None = None) -> str:
         "3. **單位是鏈段，不是公司線。** `references/post-formats.md` 的追蹤日誌體寫的是「各線"
         "一句話定位」，而事件 schema 沒有公司欄位，所以這裡只做得到鏈段層級。"
         "要做公司線版本得先加欄位，**不是把這張表改個標題**。",
-        "4. **產能藍圖與鏈段的對應沒有機械依據**（檔案是公司層級的），所以第四節只列檔案、不猜對應。",
-        "5. **角色一格都不代填。** 判準寫在第二節，指派是人工判定——這個 repo 沒有鏈段層級的規模"
-        "與成長率數據，機器算就是憑空造數字。",
+        "4. **產能藍圖與鏈段的對應沒有機械依據**（檔案是公司層級的），所以第五節只列檔案、不猜對應。",
+        "5. **角色是判定不是計算。** 判準在第二節、逐格依據在第三節。工具不會自動填，也不會"
+        "驗依據對不對——它只驗「有指派就要有依據」。這個 repo 沒有鏈段層級的規模與成長率數據，"
+        "機器算就是憑空造數字。",
+        "6. **座標系本身有一個空格。** 三種角色來自「規模 × 成長率」的市場分類，沒有「量體大而且"
+        "成長快」這一格；封裝測試與伺服器 ODM 兩段正好落在那裡，目前按量體歸為規模錨點型並在"
+        "依據欄標註。⚠️ 另外「成長加速型」吃下十三段裡的八段，鑑別度偏低——這套座標系原本是"
+        "用來分市場（十一個國家），搬來分鏈段是否該換軸，是下一個該判的問題。",
         "",
     ])
     return "\n".join(lines)
