@@ -57,9 +57,14 @@ _CTA_HINTS = [
     "買進", "賣出", "加碼", "減碼", "抄底", "快買", "快賣", "目標價", "上車",
 ]
 # 免責語（任一出現即視為已標；放寬涵蓋常見變體，如「不構成投資或任何判斷建議」）。
+# **英文變體是必要的，不是放寬**：本 skill 會出英文版（LinkedIn），而只認中文字串
+# 等於對英文輸出全盲——一篇帶了 "This is not investment advice" 的貼文會被報缺免責，
+# 那個誤報會訓練人忽略這個碼。比對一律小寫化後進行。
 _DISCLAIMERS = [
     "非投資建議", "不構成投資", "不構成任何", "個人觀察", "個人市場觀察",
     "個人自省", "個人的一點", "一點自省", "一點觀察",
+    "not investment advice", "not financial advice", "no investment advice",
+    "personal observation", "personal view", "my own view", "not a recommendation",
 ]
 
 _PLATFORMS = ["LinkedIn", "Facebook", "Threads"]
@@ -88,10 +93,15 @@ _QUANT = re.compile(
 # 來源可溯的訊號。任一出現即抑制 NUM_NO_SOURCE——本檢查驗的是「有沒有交代出處」
 # 這個**必要條件**，不驗出處是否為真（後者需外部查證，無法碼化）。
 # 清單刻意寬鬆：抑制訊號放寬 = 少報，符合上面「FN 優於 FP」的取捨。
+# 英文變體同上：`--check-post` 的層級檢查要求「第二、三層的數字所在句子必須有轉述語」，
+# 只認中文的話，一句 "According to TrendForce, …" 會被判成寫成本文的事實。
 _ATTRIBUTION = (
     *("第一層", "第二層", "第三層"),
     "財報", "法說", "新聞稿", "官方", "公告", "年報", "季報", "IR",
     "根據", "據報", "引述", "報導", "指出", "數據來自", "資料來源", "統計",
+    "according to", "estimates", "estimated", "reported", "reports", "said",
+    "press release", "filing", "prospectus", "risk factor",
+    "first-tier", "second-tier", "third-tier", "tier 1", "tier 2", "tier 3",
 )
 _QUANT_SAMPLE_LIMIT = 3  # 訊息裡最多列幾個數字，避免長文洗版
 
@@ -301,6 +311,15 @@ def _ctx(text: str, idx: int, width: int = 8) -> str:
     return text[max(0, idx - width): idx + width + 1].replace("\n", "⏎")
 
 
+def has_any(text: str, needles: tuple[str, ...] | list[str]) -> bool:
+    """任一 needle 出現即為真。**比對前一律小寫化**——英文變體在句首會大寫，
+    而 "Not investment advice." 與 "not investment advice" 是同一件事。
+    `fetch_evidence.cross_check_post` 共用這一支，兩邊各寫一次就會漂移。
+    """
+    lowered = text.lower()
+    return any(needle.lower() in lowered for needle in needles)
+
+
 def _sample(values: tuple[str, ...] | list[str]) -> str:
     """訊息裡最多列幾個數字，避免長文洗版。"""
     uniq = list(dict.fromkeys(values))
@@ -344,9 +363,9 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     sections = _platform_sections(text) if bundle else {}
     if sections:
         for plat, body in sections.items():
-            if not any(d in body for d in _DISCLAIMERS):
+            if not has_any(body, _DISCLAIMERS):
                 findings.append(Finding("WARN", "NO_DISCLAIMER", f"{plat} 版未偵測到「非投資建議」類免責語"))
-    elif not any(d in text for d in _DISCLAIMERS):
+    elif not has_any(text, _DISCLAIMERS):
         findings.append(Finding("WARN", "NO_DISCLAIMER", "未偵測到「非投資建議」類免責語"))
 
     # WARN: 導讀/週報/法說每則選讀 MUST 標來源層級（source-critique 三層分級是產品核心紀律）。
@@ -365,7 +384,7 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     # 已綁定的數字不算在內：一筆解析得到的 `[evidence:<id>]` 是比「全文出現『根據』」
     # 更強的出處交代。**一旦這篇開始用綁定，這條就整條讓位給下面的 NUM_UNBOUND**——
     # 否則同一個未綁數字會同時收到兩個訊息，而後者講得更準（說得出已綁幾個、缺哪些）。
-    if scan.unbound and not scan.bindings and not any(tok in text for tok in _ATTRIBUTION):
+    if scan.unbound and not scan.bindings and not has_any(text, _ATTRIBUTION):
         findings.append(
             Finding(
                 "WARN", "NUM_NO_SOURCE",

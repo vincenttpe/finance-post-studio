@@ -53,10 +53,10 @@ DEFAULT_SNAPSHOT_DIR = os.path.join(_REPO_DIR, "data", "snapshots")
 # `validate_post.py` 定義，本檔只加「紀錄層」的查核。兩邊各寫一份正則的話，語法就會
 # 漂移成「守門說綁到了、查核說沒綁」，而那種不一致兩邊都印得出綠燈。
 try:
-    from validate_post import _ATTRIBUTION, _mask_teardown, normalize_quant, scan_bindings
+    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
 except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from validate_post import _ATTRIBUTION, _mask_teardown, normalize_quant, scan_bindings
+    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
 
 USER_AGENT = "finance-post-studio/1.0 (personal content research tool)"
 TIMEOUT_SECONDS = 25
@@ -854,7 +854,7 @@ def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") 
         tier = record.get("source_tier")
         if isinstance(tier, int) and tier >= 2:
             sentences = _sentences_of(text, binding.raw)
-            bare = [seg for seg in sentences if not any(token in seg for token in _ATTRIBUTION)]
+            bare = [seg for seg in sentences if not has_any(seg, _ATTRIBUTION)]
             if not sentences:
                 findings.append(
                     Finding("WARN", "TIER_NOT_FIRST",
