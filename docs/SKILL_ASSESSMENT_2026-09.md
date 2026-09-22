@@ -102,6 +102,13 @@
 | **4** | description 無「何時不用」、無姊妹分流、未列週報／法說模式（`SKILL.md:3`） | 補「非金融題材的個人貼文請用 ai-post-studio」＋列出「週報／法說會報告／追蹤日誌」觸發詞 | 減少互相誤觸發；模式在 routing 階段可見 | 需同步對方 skill 的排他句 |
 | **5** | 文件指標漂移與孤兒資料（§1.4、§1.5） | audit 行號改節錨點或加 grep 對照測試；`SKILL.md:192` 改 17；`ci.yml:29` 改 8 支；`.gitignore` 加 `.DS_Store`；`data/instances/`、`partner-docset-template.md` 移出或 ignore | 稽核文件可信度；個人／合作資料不隨 skill 散布 | 移出 instances 需確認無外部流程依賴（repo 內查無） |
 
+**建議案 #1 已於 2026-09-22 實作**，但**介面與這裡寫的不同**：不是 `validate_post.py --evidence-dir`
+參數，而是在文字裡寫 `[evidence:<id>#欄位名]` 標記——把「哪個數字對哪一筆紀錄」寫進草稿本身，
+而不是讓一支指令去猜整篇的數字該對哪些紀錄。分層落點：`validate_post.py` 驗語法（`NUM_UNBOUND`，
+WARN），`fetch_evidence.py --check-post` 驗紀錄層（五種 FATAL）。本欄點名的「同一個數字、不同對象」
+由 `#欄位名` 的強形態擋住，弱形態（省略欄位名）只報一行 WARN 不擋。本欄的結論照舊成立：
+**只有綁定路徑升到 T5**，見 `docs/QUALITY_GATES_AUDIT.md` 同一列。
+
 **不建議做的事**：宣稱「整體已從 T1 升到 T5」（只要 `--evidence-dir` 是選填，就只有 strict 路徑成立）；把 T0 的敘事拆解、register 選擇寫成偵測器——這些是語意判定，硬做只會產生 FP（與 `SKILL.md:220` 護欄從嚴增列原則一致）。
 
 ---

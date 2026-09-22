@@ -24,6 +24,7 @@ from fetch_evidence import (  # noqa: E402
     build_record,
     classify_failure,
     cross_check_intel,
+    cross_check_post,
     derive_tier,
     load_tier_registry,
     save_record,
@@ -661,3 +662,139 @@ class CompanyRegistryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------
+# cross_check_post：貼文/報告裡 [evidence:<id>] 綁定的紀錄層查核
+# --------------------------------------------------------------------------
+
+_PID = "0123456789abcdef"
+_PID3 = "1111111111111111"
+
+
+def _post_record(rid, *, tier=1, quote="資本開支 676 億元", status="OK", field="capex", extra=None):
+    record = {
+        "source": "test",
+        "url": "https://example.com/ir",
+        "source_tier": tier,
+        "status": status,
+        "content_sha256": rid + "f" * (64 - len(rid)),
+    }
+    if status == "OK":
+        record["fields"] = {}
+        record["evidence"] = [{"field": field, "quote": quote, "scope": "text"}]
+        if extra:
+            record["evidence"].extend(extra)
+    else:
+        record["failure"] = "HTTP_FORBIDDEN"
+    return record
+
+
+def _post_codes(text, records):
+    return {(f.severity, f.code) for f in cross_check_post(text, records)}
+
+
+class CrossCheckPostTests(unittest.TestCase):
+    def test_first_tier_number_in_quote_has_no_fatal(self):
+        """弱形態（不帶欄位名）：沒有 FATAL，但會被提醒這是弱形態。"""
+        text = f"該季資本開支 676 億元 [evidence:{_PID}]，接近前一年水位。"
+        codes = _post_codes(text, [_post_record(_PID)])
+        self.assertEqual(codes, {("WARN", "BINDING_NO_FIELD")})
+
+    def test_strong_form_is_completely_clean(self):
+        """帶欄位名且該欄位的引文裡有這個數字——這是本介面的完整形態。"""
+        text = f"該季資本開支 676 億元 [evidence:{_PID}#capex]，接近前一年水位。"
+        self.assertEqual(cross_check_post(text, [_post_record(_PID)]), [])
+
+    def test_strong_form_blocks_same_number_different_subject(self):
+        """同一筆來源裡別的欄位剛好有這個數字，不得替本主張背書。
+
+        這是 `docs/SKILL_ASSESSMENT_2026-09.md` 建議案 #1 點名的「同一個數字、不同對象」：
+        弱形態會放行（整筆紀錄當 haystack），強形態限定欄位才擋得下來。
+        """
+        record = _post_record(
+            _PID, field="headcount", quote="staff attrition was 40% last year",
+            extra=[{"field": "margin", "quote": "gross margin was 51%", "scope": "text"}],
+        )
+        text_weak = f"毛利率 40% [evidence:{_PID}]。"
+        text_strong = f"毛利率 40% [evidence:{_PID}#margin]。"
+        self.assertNotIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), _post_codes(text_weak, [record]))
+        self.assertIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), _post_codes(text_strong, [record]))
+
+    def test_cjk_scale_downgrade_applies_to_the_strong_form_too(self):
+        """**已知缺口**：帶萬/億/兆的數字對不上，即使指定了欄位也只是 WARN。
+
+        理由是單位換算是合法的 FP 來源（`3.2 兆元` vs 紀錄裡的 `3,200,000`），而 FATAL
+        的門檻是「近零 FP」。代價是中文財經寫法裡多數大數字落在這個降級分支裡——
+        這是刻意的漏抓，不是「查過了沒事」。
+        """
+        record = _post_record(_PID, field="capex", quote="capex was 3,200,000 million")
+        codes = _post_codes(f"資本支出 3.2 兆元 [evidence:{_PID}#capex]。", [record])
+        self.assertIn(("WARN", "VALUE_NOT_IN_EVIDENCE"), codes)
+        self.assertNotIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), codes)
+
+    def test_unknown_field_name_is_fatal(self):
+        """綁到紀錄沒有的欄位——寧可紅，不可以退回整筆比對（那等於偷偷降級成弱形態）。"""
+        text = f"該季資本開支 676 億元 [evidence:{_PID}#revenue]。"
+        self.assertIn(("FATAL", "FIELD_NOT_IN_EVIDENCE"), _post_codes(text, [_post_record(_PID)]))
+
+    def test_missing_record_is_fatal(self):
+        text = f"該季資本開支 676 億元 [evidence:{_PID}]。"
+        self.assertIn(("FATAL", "NO_EVIDENCE"), _post_codes(text, []))
+
+    def test_failed_fetch_cannot_back_a_number(self):
+        """擷取失敗 ≠ 資料變更：綁到一筆失敗紀錄不得成文。"""
+        text = f"該季資本開支 676 億元 [evidence:{_PID}]。"
+        records = [_post_record(_PID, status="FETCH_FAILED")]
+        self.assertIn(("FATAL", "EVIDENCE_NOT_OK"), _post_codes(text, records))
+
+    def test_number_absent_from_evidence_is_fatal(self):
+        text = f"市占率 40% [evidence:{_PID}]。"
+        records = [_post_record(_PID, quote="revenue was 1,234 million")]
+        self.assertIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), _post_codes(text, records))
+
+    def test_cjk_scale_mismatch_is_only_a_warning(self):
+        """帶萬/億/兆的數字對不上，可能只是單位換算——換算不由機器猜，轉人工。"""
+        text = f"資本支出 3.2 兆元 [evidence:{_PID}]。"
+        records = [_post_record(_PID, quote="capex was 3,200,000 million")]
+        codes = _post_codes(text, records)
+        self.assertIn(("WARN", "VALUE_NOT_IN_EVIDENCE"), codes)
+        self.assertNotIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), codes)
+
+    def test_digit_boundary_blocks_substring_match(self):
+        """`40` 不可以命中 `1940`——不然任何數字都能找到「出處」。"""
+        text = f"市占率 40% [evidence:{_PID}]。"
+        records = [_post_record(_PID, quote="founded in 1940 and still going")]
+        self.assertIn(("FATAL", "VALUE_NOT_IN_EVIDENCE"), _post_codes(text, records))
+
+    def test_third_tier_written_as_fact_is_fatal(self):
+        text = f"該季資本開支 676 億元 [evidence:{_PID3}]。"
+        records = [_post_record(_PID3, tier=3)]
+        self.assertIn(("FATAL", "TIER_NOT_FIRST"), _post_codes(text, records))
+
+    def test_third_tier_with_attribution_is_warning(self):
+        text = f"某財經媒體報導，該季資本開支 676 億元 [evidence:{_PID3}]。"
+        records = [_post_record(_PID3, tier=3)]
+        codes = _post_codes(text, records)
+        self.assertIn(("WARN", "TIER_NOT_FIRST"), codes)
+        self.assertNotIn(("FATAL", "TIER_NOT_FIRST"), codes)
+
+    def test_every_sentence_is_checked_not_only_the_first(self):
+        """同一個數字綁同一筆來源出現兩次時，後面那句寫死也要被看見。
+
+        綁定在語法層是去重的（同一個 (值, id) 只留一筆），所以這裡如果只看第一句，
+        「先轉述一次、後面直接寫死」會靜靜通過。
+        """
+        text = (
+            f"某財經媒體報導，該季資本開支 676 億元 [evidence:{_PID3}]。\n"
+            f"該季資本開支 676 億元 [evidence:{_PID3}]，已經是常態。"
+        )
+        records = [_post_record(_PID3, tier=3)]
+        self.assertIn(("FATAL", "TIER_NOT_FIRST"), _post_codes(text, records))
+
+    def test_unbound_number_is_reported(self):
+        text = f"該季資本開支 676 億元 [evidence:{_PID}]，毛利率 51% 沒綁。"
+        self.assertIn(("WARN", "NO_BINDING"), _post_codes(text, [_post_record(_PID)]))
+
+    def test_no_numbers_no_findings(self):
+        self.assertEqual(cross_check_post("這篇沒有任何具體數字。", []), [])

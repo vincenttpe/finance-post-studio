@@ -23,6 +23,7 @@
     python3 fetch_evidence.py --all-profiles                      # 跑完所有來源並列摘要
     python3 fetch_evidence.py --verify data/evidence/<id>.json    # 用快照重驗雜湊與引文
     python3 fetch_evidence.py --check-intel items.json            # 週報 items 的證據覆蓋率
+    python3 fetch_evidence.py --check-post draft.md               # 貼文/報告裡每個數字的綁定查核
 回傳碼：有任一 FATAL → 1；否則 0（WARN 不影響回傳碼）。
 """
 
@@ -47,6 +48,15 @@ _REPO_DIR = os.path.dirname(_SCRIPT_DIR)
 SOURCES_FILE = os.path.join(_SCRIPT_DIR, "sources.json")
 DEFAULT_EVIDENCE_DIR = os.path.join(_REPO_DIR, "data", "evidence")
 DEFAULT_SNAPSHOT_DIR = os.path.join(_REPO_DIR, "data", "snapshots")
+
+# 綁定語法（`[evidence:<id>]` 怎麼寫、哪個數字算綁到了）與出處字眼清單都由
+# `validate_post.py` 定義，本檔只加「紀錄層」的查核。兩邊各寫一份正則的話，語法就會
+# 漂移成「守門說綁到了、查核說沒綁」，而那種不一致兩邊都印得出綠燈。
+try:
+    from validate_post import _ATTRIBUTION, normalize_quant, scan_bindings
+except ImportError:  # 允許從別的工作目錄呼叫
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from validate_post import _ATTRIBUTION, normalize_quant, scan_bindings
 
 USER_AGENT = "finance-post-studio/1.0 (personal content research tool)"
 TIMEOUT_SECONDS = 25
@@ -724,6 +734,158 @@ def cross_check_intel(items: list[dict], records: list[dict]) -> list[Finding]:
     return findings
 
 
+_SENTENCE_SPLIT = re.compile(r"[。！？\n]")
+# 中文倍量詞：帶這些字的數字與來源原文之間需要換算，而換算不由機器猜（見 normalize_quant）。
+_CJK_SCALE = ("萬", "万", "億", "亿", "兆")
+
+
+def _field_names(record: dict) -> set[str]:
+    names = {str(item.get("field", "")) for item in record.get("evidence", [])}
+    names |= {str(k) for k in (record.get("fields") or {})}
+    return {n for n in names if n}
+
+
+def _evidence_haystack(record: dict, field: str = "") -> str:
+    """把紀錄裡「可以拿來核對數字」的文字併成一串（已正規化）。
+
+    引文、擷取器抓到的值、手動給的欄位值都算。**只找數字、不做語義比對**——
+    「這個數字確實出現在抓回來的內容裡」是必要條件，不是「這個數字是對的」。
+
+    給了 `field` 就**只看那個欄位**（強形態）。不限定欄位的話，一筆多欄位的紀錄裡
+    任何一個數字都能替別的主張背書——那就是「同一個數字、不同對象」的放行路徑。
+    """
+    parts: list[str] = []
+    for item in record.get("evidence", []):
+        if field and str(item.get("field", "")) != field:
+            continue
+        parts.append(str(item.get("quote", "")))
+        parts.append(str(item.get("value", "")))
+    for name, value in (record.get("fields") or {}).items():
+        if field and str(name) != field:
+            continue
+        if isinstance(value, dict):
+            parts.extend(str(value.get(key, "")) for key in ("value_raw", "value_normalized", "evidence"))
+        else:
+            parts.append(str(value))
+    return normalize_quant(" ".join(parts))
+
+
+def _contains_number(haystack: str, value: str) -> bool:
+    """數字是否出現在紀錄裡，且前後不接其他數字（`40` 不可以命中 `1940`）。"""
+    head = re.match(r"[0-9.]+", value)
+    if not head:
+        return False
+    digits = head.group().rstrip(".")
+    return re.search(rf"(?<![0-9.]){re.escape(digits)}(?![0-9])", haystack) is not None
+
+
+def _sentences_of(text: str, raw: str) -> list[str]:
+    """本文裡所有含這個數字的句子。
+
+    **不是只取第一句**：同一個數字綁同一筆來源可能出現多次（一次轉述、一次寫死），
+    綁定在語法層是去重的，所以只看第一句的話，後面那句寫死第三層數字不會被看見。
+    """
+    return [seg for seg in _SENTENCE_SPLIT.split(text) if raw in seg]
+
+
+def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") -> list[Finding]:
+    """貼文／報告裡每個 `[evidence:<id>]` 綁定的**紀錄層**查核。
+
+    語法層（哪個數字綁了哪個 id）由 `validate_post.py` 判，這裡只問紀錄的四件事：
+    紀錄在不在、status 是不是 OK、那個數字有沒有真的出現在抓回來的內容裡、
+    層級夠不夠讓它被寫成本文的事實。
+
+    **擋不住什麼**（要跟著這支一起被讀，否則綠燈會被誤讀）：
+      - 只能證明「某個抓回來的快照裡有一句含這個數字」。不能證明數字為真、脈絡對、
+        因果成立——找一個複述該數字的第三層頁面就能產生一筆 status=OK 的紀錄，
+        所以**層級那一關才是重點，存在性不是**。
+      - 仍然依賴有人跑它：貼文不進版控所以沒有 pre-commit，CI 也看不到。
+    """
+    scan = scan_bindings(text)
+    by_id: dict[str, dict] = {}
+    for record in records:
+        rid = str(record.get("content_sha256", ""))[:16]
+        if rid and (rid not in by_id or record.get("status") == "OK"):
+            by_id[rid] = record
+
+    findings: list[Finding] = []
+    for binding in scan.bindings:
+        record = by_id.get(binding.record_id)
+        if record is None:
+            where = f"（找過 {evidence_dir}）" if evidence_dir else ""
+            findings.append(
+                Finding("FATAL", "NO_EVIDENCE",
+                        f"{binding.raw} 綁的 {binding.record_id} 沒有對應證據紀錄{where}"
+                        "——先跑 fetch_evidence.py 取得紀錄，或把數字改成定性描述")
+            )
+            continue
+        if record.get("status") != "OK":
+            findings.append(
+                Finding("FATAL", "EVIDENCE_NOT_OK",
+                        f"{binding.raw} 綁的紀錄狀態為 {record.get('status')}"
+                        f"（{record.get('failure', '')}）——擷取失敗不是資料，不得寫死")
+            )
+            continue
+        if binding.field and binding.field not in _field_names(record):
+            findings.append(
+                Finding("FATAL", "FIELD_NOT_IN_EVIDENCE",
+                        f"{binding.raw} 綁的是紀錄 {binding.record_id} 的欄位 "
+                        f"{binding.field!r}，但那筆紀錄沒有這個欄位"
+                        f"（有的是：{'、'.join(sorted(_field_names(record))) or '無'}）")
+            )
+            continue
+        if not _contains_number(_evidence_haystack(record, binding.field), binding.value):
+            if any(scale in binding.value for scale in _CJK_SCALE):
+                findings.append(
+                    Finding("WARN", "VALUE_NOT_IN_EVIDENCE",
+                            f"{binding.raw} 在紀錄 {binding.record_id} 裡找不到同樣的數字，"
+                            "但它帶中文倍量詞——可能只是單位換算，請人工確認換算與基準")
+                )
+            else:
+                findings.append(
+                    Finding("FATAL", "VALUE_NOT_IN_EVIDENCE",
+                            f"{binding.raw} 沒有出現在紀錄 {binding.record_id} 的引文或欄位裡"
+                            "——綁錯來源，或這個數字其實是自己算的（那要標明推導，不是綁成引用）")
+                )
+        tier = record.get("source_tier")
+        if isinstance(tier, int) and tier >= 2:
+            sentences = _sentences_of(text, binding.raw)
+            bare = [seg for seg in sentences if not any(token in seg for token in _ATTRIBUTION)]
+            if not sentences:
+                findings.append(
+                    Finding("WARN", "TIER_NOT_FIRST",
+                            f"{binding.raw} 綁的是第 {tier} 層來源，但定位不到它在本文的句子，"
+                            "無法判斷是寫死還是轉述——請人工確認")
+                )
+            elif bare:
+                findings.append(
+                    Finding("FATAL", "TIER_NOT_FIRST",
+                            f"{binding.raw} 綁的是第 {tier} 層來源，卻有 {len(bare)} 句把它寫成本文的事實"
+                            "——第二、三層一律轉述處理，或補第一手來源")
+                )
+            else:
+                findings.append(
+                    Finding("WARN", "TIER_NOT_FIRST",
+                            f"{binding.raw} 綁的是第 {tier} 層來源，出現的句子都有轉述語——"
+                            "請確認轉述對象具名（「某報導指出」要指得出是誰）")
+                )
+    if scan.unbound:
+        shown = "、".join(scan.unbound[:5]) + (" 等" if len(scan.unbound) > 5 else "")
+        findings.append(
+            Finding("WARN", "NO_BINDING", f"這些數字沒有綁任何證據紀錄：{shown}")
+        )
+    # 弱形態只報一行總數，不逐筆報。逐筆 INFO 在長報告裡會蓋掉真正的 FATAL，
+    # 而「摩擦過大會逼人省略參數」是這個介面已知的失敗方式。
+    weak = [b for b in scan.bindings if not b.field]
+    if weak:
+        findings.append(
+            Finding("WARN", "BINDING_NO_FIELD",
+                    f"{len(weak)} 個綁定沒帶欄位名（寫成 `[evidence:<id>#欄位名]` 才是強形態）"
+                    "——弱形態只擋得住「這個數字不在這份來源裡」，擋不住「同一個數字、不同對象」")
+        )
+    return findings
+
+
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
@@ -826,6 +988,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--snapshot-dir", default=DEFAULT_SNAPSHOT_DIR, help="原始快照目錄")
     parser.add_argument("--verify", metavar="RECORD", help="用快照重驗既有證據紀錄")
     parser.add_argument("--check-intel", metavar="ITEMS", help="檢查週報 items 的證據覆蓋率")
+    parser.add_argument("--check-post", metavar="DRAFT",
+                        help="檢查貼文／報告裡每個 [evidence:<id>] 綁定（紀錄在不在、status、數字是否真的在引文裡、層級夠不夠寫死）")
     args = parser.parse_args(argv)
 
     if args.verify:
@@ -837,6 +1001,11 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(items, list):
             return _report([Finding("FATAL", "BAD_INPUT", "items 檔須為 JSON array")])
         return _report(cross_check_intel(items, _load_records(args.out)))
+
+    if args.check_post:
+        with open(args.check_post, encoding="utf-8") as fh:
+            draft = fh.read()
+        return _report(cross_check_post(draft, _load_records(args.out), evidence_dir=args.out))
 
     if args.list_companies:
         companies = load_companies()
@@ -868,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
 
     target_url = args.url or profile_config.get("url", "")
     if not target_url:
-        parser.error("需要 URL（或用 --profile 帶入），或改用 --verify / --check-intel")
+        parser.error("需要 URL（或用 --profile 帶入），或改用 --verify / --check-intel / --check-post")
 
     def _pairs(raw: list[str], flag: str) -> dict[str, str]:
         out: dict[str, str] = {}
