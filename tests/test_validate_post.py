@@ -4,6 +4,7 @@
 import contextlib
 import io
 import os
+import pathlib
 import sys
 import tempfile
 import unittest
@@ -609,11 +610,147 @@ class EnglishCoverageTests(unittest.TestCase):
     def test_chinese_disclaimer_still_works(self):
         self.assertNotIn("NO_DISCLAIMER", _codes("記憶體價格上升。非投資建議。\n"))
 
-    def test_hype_detection_is_still_chinese_only(self):
-        """**已知缺口，不是查過了沒事**：喊單字眼清單仍只有中文。
+    def test_english_hype_is_detected(self):
+        """這個缺口在 2026-09-22 補上了（原測試斷言的是「還沒做」）。
 
-        英文的 "guaranteed returns" 之類不會被偵測到。刻意不在這一輪擴充——
-        HYPE 是 WARN 級的語意判定，擴充要先量誤判率（FP 會讓人忽略這個碼）。
-        這條測試存在的目的是讓這個缺口有名字，而不是讓它被誤讀成已覆蓋。
+        擴充前先量誤判率——量法與結果記在 `scripts/validate_post.py` 的 `_HYPE_EN`
+        註解與 `_EN_REJECTED`，下面幾條測試是那次量測的結論。
         """
-        self.assertNotIn("HYPE", _codes("This trade offers guaranteed returns. Not investment advice.\n"))
+        self.assertIn("HYPE", _codes("This trade offers guaranteed returns. Not investment advice.\n"))
+
+    def test_english_hype_matches_plural_form(self):
+        """`\b` 之下 `guaranteed return` 咬不到 `guaranteed returns`，而後者才是自然講法。
+
+        ⚠️ 每一條**只放一個**目標詞。第一版把三個形態寫在同兩句話裡，於是撇號與連字號
+        那兩條是靠句子裡**另一個**詞過的——**變異測試把它們全部關掉，測試照樣綠**。
+        """
+        self.assertIn("HYPE", _codes("This one offers guaranteed returns.\n"))
+
+    def test_english_hype_matches_curly_apostrophe(self):
+        """`can't` 經過編輯器或平台常變成 `can’t`。**換了一個撇號的喊單句看起來一模一樣。**"""
+        self.assertIn("HYPE", _codes("You simply can\u2019t lose on this one.\n"))
+        self.assertIn("HYPE", _codes("You simply can't lose on this one.\n"))
+
+    def test_english_hype_treats_space_and_hyphen_as_the_same(self):
+        self.assertIn("HYPE", _codes("It is a total no brainer.\n"))
+        self.assertIn("HYPE", _codes("It is a total no-brainer.\n"))
+
+    def test_english_cta_is_detected_at_info(self):
+        findings = analyze("The price target implies more upside. Not investment advice.\n")
+        cta = [f for f in findings if f.code == "CTA"]
+        self.assertTrue(cta)
+        self.assertEqual({f.severity for f in cta}, {"INFO"})
+
+    def test_english_hype_and_cta_keep_their_severities(self):
+        """嚴重度是這兩個碼的全部差別：HYPE 判 writer 本人語氣（WARN），CTA 交人判（INFO）。
+
+        英文那一半降級或升級都不會讓「有沒有偵測到」的測試變紅，所以另外釘住。
+        """
+        hype = [f for f in analyze("This one offers guaranteed returns.\n") if f.code == "HYPE"]
+        self.assertEqual({f.severity for f in hype}, {"WARN"})
+        cta = [f for f in analyze("We would accumulate on weakness.\n") if f.code == "CTA"]
+        self.assertEqual({f.severity for f in cta}, {"INFO"})
+
+
+class EnglishFalsePositiveTests(unittest.TestCase):
+    """收哪些英文詞是**量出來的**。這些句子是量測時命中候選詞的合法分析句。
+
+    每一條都對應 `_EN_REJECTED` 裡的一筆——退掉的詞不寫下來，下一個人會「順手補上」，
+    而補上之後這些誤報要再被發現一次。
+    """
+
+    LEGIT = (
+        "Buy-side research houses have documented the shift toward debt issuance.",
+        "The company said it would sell its stake in the joint venture.",
+        "Sell-through at the channel level remains the cleaner read.",
+        "Enterprise server demand has not deferred over the long run.",
+        "Short-term contract prices and long-term supply agreements diverged.",
+        "All in all, the transmission chain should be discounted.",
+        "The all-in cost of a wafer converted to HBM is higher than it looks.",
+        "Moonshot AI releases open-weight Kimi K3; chip sector implications follow.",
+        "On the conventional side, buyers pay out of operating cash flow.",
+        "That is not a free lunch; it is a volatility trade.",
+    )
+
+    def test_no_hype_on_legitimate_analysis_sentences(self):
+        """HYPE 是 WARN 且判的是 writer 本人語氣，在合法句上**必須零命中**。"""
+        for sentence in self.LEGIT:
+            with self.subTest(sentence=sentence):
+                self.assertNotIn("HYPE", _codes(sentence + " Not investment advice.\n"))
+
+    def test_word_boundary_stops_an_enabled_term_from_biting_a_longer_word(self):
+        """中文那套（`text.find`）照搬到英文就會咬進別的字。
+
+        實測起點是 `buy` 在一篇真實英文貼文裡命中 3 次、全部是 `buyers`。⚠️ 但用 `buy`
+        當這條的樣本**驗不到東西**——它是被退掉的詞，本來就不在清單裡，拿掉詞界也不會
+        有人咬到 `Buyers`（第一版就是這樣綠的）。所以改用**啟用中**的 `accumulate`：
+        `Accumulated depreciation` 是正常的會計用語，詞界是它不被咬的唯一原因。
+        """
+        self.assertNotIn("CTA", _codes("Accumulated depreciation rose as the older fabs aged.\n"))
+        self.assertNotIn("CTA", _codes("Buyers pay out of operating cash flow.\n"))
+
+    def test_leading_word_boundary_matters_on_its_own(self):
+        """**前後兩個詞界各擋一種穿法，要分開驗。**
+
+        上一條（`Accumulated`）只靠**後**詞界就過了，所以把**前**詞界拿掉它照樣綠——
+        變異測試量出來的。真正只有前詞界擋得住的是這句：`ago long-term` 裡面有
+        `go long`，而 `two years ago long-term rates fell` 是完全正常的一句話。
+        """
+        self.assertNotIn("CTA", _codes("Two years ago long-term rates fell.\n"))
+
+    def test_rejected_terms_are_recorded_with_reasons(self):
+        """退掉的詞要留下理由，而且不可以又出現在啟用清單裡。"""
+        from validate_post import _CTA_EN, _EN_REJECTED, _HYPE_EN
+
+        self.assertTrue(_EN_REJECTED)
+        for term, reason in _EN_REJECTED.items():
+            with self.subTest(term=term):
+                self.assertTrue(reason.strip(), f"{term} 沒有寫理由")
+                self.assertNotIn(term, _HYPE_EN)
+                self.assertNotIn(term, _CTA_EN)
+
+    def test_real_repo_english_corpus_produces_no_hype(self):
+        """拿 repo 裡真實的英文語料當回歸樣本——證據引文與事件檔案庫。
+
+        量測當時就是這批語料撈出 `moonshot`（Moonshot AI 是公司名，檔案庫裡有 2 筆）。
+        """
+        import json
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parent.parent
+        blobs = [p.read_text(encoding="utf-8") for p in (root / "data" / "evidence").glob("*.json")]
+        blobs.append((root / "data" / "intel_log.jsonl").read_text(encoding="utf-8"))
+        self.assertTrue(blobs, "語料不見了，這條測試就不是在驗東西")
+        for blob in blobs:
+            # 以純文字掃描即可；這裡只關心喊單詞有沒有咬到真實語料
+            self.assertNotIn("HYPE", _codes(json.dumps(blob, ensure_ascii=False)))
+
+
+class RemedyCoverageTests(unittest.TestCase):
+    """`_REMEDIES` 是「哪裡錯」之外的「怎麼修」，每個碼都該有一條。
+
+    順便把 `docs/QUALITY_GATES_AUDIT.md` 那一列釘住：它宣稱的碼清單是**現況**，
+    而手寫的清單會過期——本列已經停在 12 碼而實際 14 碼過一次，**過期的清單與
+    正確的長得一模一樣**。
+    """
+
+    def test_every_emitted_code_has_a_remedy(self):
+        """能被 analyze() 印出來的碼都要有下一步；沒有的話訊息只說得出哪裡錯。"""
+        import re as _re
+
+        source = (
+            pathlib.Path(__file__).resolve().parent.parent / "scripts" / "validate_post.py"
+        ).read_text(encoding="utf-8")
+        emitted = set(_re.findall(r'Finding\(\s*"(?:FATAL|WARN|INFO)",\s*"([A-Z_]+)"', source))
+        self.assertTrue(emitted, "一個碼都沒抓到，這條測試就不是在驗東西")
+        self.assertEqual(emitted - set(_REMEDIES), set(), "這些碼沒有登記 _REMEDIES")
+
+    def test_audit_doc_lists_the_current_codes(self):
+        doc = (
+            pathlib.Path(__file__).resolve().parent.parent / "docs" / "QUALITY_GATES_AUDIT.md"
+        ).read_text(encoding="utf-8")
+        row = [ln for ln in doc.splitlines() if ln.startswith("| 涵蓋的檢查碼 |")]
+        self.assertEqual(len(row), 1, "找不到（或找到多個）涵蓋的檢查碼那一列")
+        for code in _REMEDIES:
+            self.assertIn(code, row[0], f"稽核文件那一列少了 {code}")
+        self.assertIn(f"{len(_REMEDIES)}/{len(_REMEDIES)}", row[0], "宣稱的碼數與實際不符")

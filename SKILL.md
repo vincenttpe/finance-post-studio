@@ -115,7 +115,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    # 或驗殘留：... normalize_punctuation.py --check /tmp/draft.txt
    ```
    > 全形標點是確定性轉換，LLM 手打不穩定；這一步把它收斂成程式規則，等同主專案「硬規則用 code 強制」的原則。
-6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE。
+6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py --bundle /tmp/three_versions.txt
    ```
@@ -211,7 +211,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 - [ ] **零 emoji**、零箭頭符號、零項目符號條列作為主體（分析體可用少量分段，但不堆條列）
 - [ ] **市場事實/數據/畫面開場**，非抽象大道理或標題金句
 - [ ] register 內部一線到底（A：市場×價值熔合；B：研判×風險揭露熔合），非拼貼
-- [ ] 收尾是**自問句/盼望/留白/觀察點**，**沒有** CTA 或喊單（買進/賣出/快上車/必漲）
+- [ ] 收尾是**自問句/盼望/留白/觀察點**，**沒有** CTA 或喊單（中文：買進／賣出／快上車／必漲；英文：guaranteed returns／no-brainer／price target 之類，偵測器兩種語言都看，英文走詞界比對故 `buyers`、`Buy-side`、`long-term` 不會誤中）
 - [ ] **沒有投資建議**：不給具體買賣指令、不喊目標價當建議、不保證報酬；帶一句低調的「非投資建議」免責
 - [ ] 不販賣 FOMO、不製造恐慌、不浮誇、不油
 - [ ] **已做敘事拆解**：事實與觀點分開、判明來源層級，貼文沒被原始素材的標題情緒框架牽著走
