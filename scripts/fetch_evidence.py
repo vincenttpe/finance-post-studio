@@ -58,7 +58,19 @@ except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
 
-USER_AGENT = "finance-post-studio/1.0 (personal content research tool)"
+# 抓取身分。**帶聯絡信箱是 SEC 的硬性要求**——SEC EDGAR 的存取政策要求 User-Agent
+# 裡有可回聯的聯絡方式，不帶就回 403，而 403 與「這份文件不存在」在呼叫端長得一樣。
+# 這條線擋住過真實的取證：SK hynix 的美國公開發行說明書（第一層、風險因子原文）讀得到
+# 卻存不進 `data/evidence/`，於是那段引述一直只能靠人記得讀過。
+#
+# ⚠️ **改這個值會換掉 `context_key`**（見 DEFAULT_PROFILE）：同一個 URL 在新舊身分下
+# 取回的可能是不同版本的頁面，所以舊紀錄不會被追溯改寫，跨 key 的值也不可直接相比。
+# 這是刻意的——把新身分的結果寫進舊 key 才是真的問題。
+#
+# 信箱可用 `FPS_CONTACT_EMAIL` 覆寫（改用專案信箱時不必動程式碼）。
+# ⚠️ 預設值會進 git 歷史、對有 repo 權限的人都看得見。
+CONTACT_EMAIL = os.environ.get("FPS_CONTACT_EMAIL", "bohaoting@gmail.com")
+USER_AGENT = f"finance-post-studio/1.0 (personal content research tool; {CONTACT_EMAIL})"
 TIMEOUT_SECONDS = 25
 # 短於此長度的 HTML 幾乎都是錯誤頁或挑戰頁，不是內容頁。
 MIN_BODY_BYTES = 512
