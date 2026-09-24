@@ -1,5 +1,12 @@
 # 合作夥伴文件套件 — 生成樣板（v1.0）
 
+> **2026-09-24 由 `references/` 移到 `docs/`。** 原因不是它沒用，是**它不該隨 skill
+> 散布**——`references/` 是 skill 的 payload，而這份是合作洽談用的內部樣板
+> （`SKILL_ASSESSMENT_2026-09.md` 第 5 列：「個人／合作資料不隨 skill 散布」）。
+> 放在 `references/` 期間它是**孤兒**：全 repo 沒有任何東西指向它，SKILL.md 零次提及。
+> 那個狀態現在由 `tests/test_skill_reachability.py` 擋住——`references/` 底下多一份
+> 沒人指向的檔案會當場紅。
+
 > 用途：每接觸一個新的潛在夥伴/場域，依本樣板生成三份文件。已在 TechSoda、SmartGate 兩案驗證。
 > 三份文件的分工：**提案給對方看、備忘自己留、規格書談成後用**。
 

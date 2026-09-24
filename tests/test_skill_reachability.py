@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""SKILL.md 與 `references/` 的相互到達性。
+
+**為什麼要這一支**：從 BSG 那邊搬過來的一個實測發現——新加的一條 MUST
+在 12 支 skill 的 prompt 裡**一個字都沒有**，於是生成側效果是 0，
+而理由不是「效果小」，是**那條規則從來沒到模型面前**。
+
+FPS 的對應風險是同一個形狀，只是機制不同：這裡沒有會靜默送出空內容的模組層，
+規則到不到得了模型，取決於 SKILL.md 有沒有叫它去讀那一份檔。所以驗兩個方向：
+
+  1. `references/` 底下每一份 `.md` 都要在 SKILL.md 被提到——否則它是**孤兒**：
+     檔案在、內容寫得再好，模型不會知道要讀它。
+     實案：`partner-docset-template.md` 在 `references/` 底下躺著，全 repo 零指向，
+     `SKILL_ASSESSMENT_2026-09.md` 第 5 列已經點名過而沒有被執行，
+     直到 2026-09-24 才移到 `docs/`。**已知而沒被擋住的東西，看起來跟沒問題一樣。**
+  2. SKILL.md 提到的每一個 `references/...` 路徑都要真的存在——**斷鏈是同一件事的
+     另一個方向**：叫模型去讀一份不存在的檔，它會照著自己的印象往下寫。
+
+⚠️ **驗得到的是「有沒有被指名」，不是「有沒有被讀」。** SKILL.md 寫著「讀
+`references/voice-profile.md`」而模型跳過去，這一支看不出來——那一半是 T0。
+不要把這裡的綠燈讀成「規則確實進了 prompt」。
+"""
+
+import os
+import re
+import unittest
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SKILL = os.path.join(_ROOT, "SKILL.md")
+_REFS = os.path.join(_ROOT, "references")
+
+# SKILL.md 裡引用 references 的寫法（反引號包或裸寫都算）。
+_REF_PATH = re.compile(r"references/([A-Za-z0-9._-]+\.md)")
+
+
+def _skill_text() -> str:
+    with open(_SKILL, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _reference_files() -> list[str]:
+    return sorted(n for n in os.listdir(_REFS) if n.endswith(".md"))
+
+
+class ReferenceReachabilityTests(unittest.TestCase):
+    def test_reference_dir_is_not_empty(self):
+        """樣本是空的時候，下面兩條會**因為沒有東西可驗而全綠**。先擋這個。"""
+        self.assertTrue(_reference_files(), "references/ 底下一份 .md 都沒有，測試本身失去意義")
+        self.assertIn("references/", _skill_text(), "SKILL.md 一次都沒提到 references/")
+
+    def test_every_reference_file_is_named_in_skill_md(self):
+        """孤兒偵測：檔案在 `references/` 底下而 SKILL.md 沒提到它。"""
+        text = _skill_text()
+        orphans = [name for name in _reference_files() if name not in text]
+        self.assertEqual(
+            orphans, [],
+            f"這幾份在 references/ 底下而 SKILL.md 沒有提到：{'、'.join(orphans)}"
+            "——模型不會知道要讀它們。不該隨 skill 散布的就移出 references/，"
+            "該讀的就在 SKILL.md 加載入指令",
+        )
+
+    def test_every_reference_named_in_skill_md_exists(self):
+        """斷鏈偵測：SKILL.md 叫模型去讀一份不存在的檔。"""
+        named = sorted(set(_REF_PATH.findall(_skill_text())))
+        missing = [n for n in named if not os.path.exists(os.path.join(_REFS, n))]
+        self.assertEqual(
+            missing, [],
+            f"SKILL.md 指向這幾份不存在的檔：{'、'.join(missing)}"
+            "——模型讀不到，會照自己的印象往下寫",
+        )
+
+    def test_the_numbered_load_list_covers_the_core_rule_files(self):
+        """四份核心規則檔要在**編號載入清單**裡，不只是被順口提到一次。
+
+        ⚠️ 清單成員是**人工判定**：哪幾份算核心不是機械事實。這條釘住的是
+        「有人決定過」，不是「決定得對」。要改就改這個清單並在 PR 裡說理由。
+        """
+        core = ("voice-profile.md", "tone-of-voice.md", "post-formats.md", "source-critique.md")
+        load_lines = [
+            ln for ln in _skill_text().splitlines()
+            if re.match(r"^\s*\d+\.\s", ln) and "references/" in ln
+        ]
+        self.assertTrue(load_lines, "找不到編號載入清單，這條測試就不是在驗東西")
+        blob = "\n".join(load_lines)
+        for name in core:
+            with self.subTest(name=name):
+                self.assertIn(name, blob, f"{name} 不在編號載入清單裡")
+
+
+if __name__ == "__main__":
+    unittest.main()
