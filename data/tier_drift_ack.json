@@ -1,0 +1,14 @@
+{
+  "_comment": "層級漂移登記表。已存證據紀錄的 source_tier 凍結在抓取當下（刻意的 provenance，不追溯改寫），而 sources.json 的登錄表會變——本檔登記的是「有人知道這件事」，由 fetch_evidence.tier_drift 核對。登記的兩個層級要對得上現況，對不上即失敗；reason 是事實陳述，disposition（要不要沿用那筆舊紀錄）是人的判斷，一格都不代簽。",
+  "acknowledged": {
+    "7805e7ebe21eb47f": {
+      "url": "https://www.trendforce.com/presscenter/news/20260602-13074.html",
+      "stored_tier": 3,
+      "current_tier": 2,
+      "reason": "紀錄取於 2026-09-22T09:22，當時 trendforce.com 尚未登錄，依「未登錄一律第三層」推導為第 3 層；commit 5e7a30d 之後才登錄為第二層。層級凍結在抓取當下是刻意的 provenance，不追溯改寫。",
+      "note": "同一個 URL 另有 8d27735d47f68e4d（取於同日 09:32，第 2 層，與現行登錄表一致）。compare_evidence 的 _TIER_CONFIDENCE 把 3 讀成 0.4、2 讀成 0.7，撈到哪一筆會給出不同信心。",
+      "disposition": "",
+      "acknowledged_at": "2026-09-24"
+    }
+  }
+}

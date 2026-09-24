@@ -11,6 +11,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
+    _load_records,
+    load_tier_acks,
+    tier_drift,
     Fetched,
     apply_extractors,
     list_source_profiles,
@@ -31,6 +34,8 @@ from fetch_evidence import (  # noqa: E402
     verify_quote,
     verify_record,
 )
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _HTML = (
     b"<html><head><style>.p{color:red}</style></head><body>"
@@ -894,3 +899,67 @@ class TierClaimBackingTests(unittest.TestCase):
         other["content_sha256"] = "b" * 64
         codes = {f.code for f in cross_check_post(text, [self._record(3), other])}
         self.assertIn("TIER_CLAIM_UNBACKED", codes)
+
+
+class TierDriftTests(unittest.TestCase):
+    """已存紀錄的層級 vs 現行登錄表。
+
+    紀錄的層級**凍結在抓取當下**，那是刻意的 provenance；抓的是另一件事——
+    登錄表後來動了，而「舊紀錄還帶著舊層級」沒有任何東西在提。實案：
+    `trendforce.com` 登錄成第二層之前抓的那一筆存著第 3 層，而 `compare_evidence`
+    的 `_TIER_CONFIDENCE` 把 3 讀成 0.4、2 讀成 0.7，**兩筆看起來都正常**。
+    """
+
+    REGISTRY = {"known.test": 2}
+
+    def _rec(self, tier, *, url="https://www.known.test/a", sha="a"):
+        return {"url": url, "final_url": url, "source_tier": tier, "content_sha256": sha * 64}
+
+    def _codes(self, records, acks=None):
+        return [f.code for f in tier_drift(records, self.REGISTRY, {}, acks or {})]
+
+    def test_matching_tier_is_silent(self):
+        self.assertEqual(self._codes([self._rec(2)]), [])
+
+    def test_drift_without_acknowledgement_is_fatal(self):
+        self.assertIn("TIER_DRIFT_UNACKED", self._codes([self._rec(3)]))
+
+    def test_acknowledged_drift_is_clean(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "登錄表於抓取後才補上"}}
+        self.assertEqual(self._codes([self._rec(3)], acks), [])
+
+    def test_acknowledgement_with_wrong_tiers_is_stale(self):
+        """登記表自己會過期：以為登記過了，而事實早就變了。"""
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 1, "reason": "x"}}
+        self.assertIn("TIER_ACK_STALE", self._codes([self._rec(3)], acks))
+
+    def test_placeholder_reason_is_rejected(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "待確認"}}
+        self.assertIn("TIER_ACK_NO_REASON", self._codes([self._rec(3)], acks))
+
+    def test_empty_reason_is_rejected(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "  "}}
+        self.assertIn("TIER_ACK_NO_REASON", self._codes([self._rec(3)], acks))
+
+    def test_orphan_acknowledgement_is_reported(self):
+        """漂移消失了而登記還留著，會讓人以為還在顧著一件早就不成立的事。"""
+        acks = {"f" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "x"}}
+        self.assertIn("TIER_ACK_ORPHAN", self._codes([self._rec(2)], acks))
+
+    def test_same_url_with_two_tiers_is_warned(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "x"}}
+        findings = tier_drift([self._rec(3), self._rec(2, sha="b")], self.REGISTRY, {}, acks)
+        split = [f for f in findings if f.code == "SAME_URL_TIER_SPLIT"]
+        self.assertEqual([f.severity for f in split], ["WARN"])
+
+    def test_records_without_a_tier_are_skipped_not_guessed(self):
+        record = self._rec(2)
+        del record["source_tier"]
+        self.assertEqual(self._codes([record]), [])
+
+    def test_repo_evidence_store_has_no_unacknowledged_drift(self):
+        """真 repo 的閘門。紅了要改登記表或降級登錄，**不是**改已存紀錄。"""
+        evidence_dir = os.path.join(_ROOT, "data", "evidence")
+        findings = tier_drift(_load_records(evidence_dir), load_tier_registry(), acks=load_tier_acks())
+        fatal = [f"{f.code}: {f.message}" for f in findings if f.severity == "FATAL"]
+        self.assertEqual(fatal, [], "\n".join(fatal))

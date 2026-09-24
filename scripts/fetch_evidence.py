@@ -24,6 +24,7 @@
     python3 fetch_evidence.py --verify data/evidence/<id>.json    # 用快照重驗雜湊與引文
     python3 fetch_evidence.py --check-intel items.json            # 週報 items 的證據覆蓋率
     python3 fetch_evidence.py --check-post draft.md               # 貼文/報告裡每個數字的綁定查核
+    python3 fetch_evidence.py --check-tier-drift                  # 已存紀錄的層級 vs 現行登錄表
 回傳碼：有任一 FATAL → 1；否則 0（WARN 不影響回傳碼）。
 """
 
@@ -760,6 +761,114 @@ def cross_check_intel(items: list[dict], records: list[dict]) -> list[Finding]:
     return findings
 
 
+# --------------------------------------------------------------------------
+# 層級漂移（登錄表動了，而已存紀錄的層級凍結在抓取當下）
+# --------------------------------------------------------------------------
+
+TIER_ACK_FILE = os.path.join(_REPO_DIR, "data", "tier_drift_ack.json")
+
+# 理由欄不可以是這些字。「還沒想過」不是理由——一個沒人讀過的登記表比沒有更糟，
+# 因為它看起來像有人顧。
+_PLACEHOLDER_REASONS = ("", "-", "todo", "tbd", "n/a", "na", "待確認", "待補", "未定", "還沒想過")
+
+
+def load_tier_acks(path: str = TIER_ACK_FILE) -> dict[str, dict]:
+    """讀層級漂移的登記表；缺檔回空 dict（沒有登記表不是錯誤，但漂移仍然要登記）。"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh).get("acknowledged")
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _record_id(record: dict) -> str:
+    """紀錄代號＝檔名主幹＝content_sha256 前 16 碼（save_record 就是這樣命名的）。"""
+    return str(record.get("content_sha256", ""))[:16]
+
+
+def tier_drift(
+    records: list[dict],
+    registry: dict[str, int],
+    suffixes: dict[str, int] | None = None,
+    acks: dict[str, dict] | None = None,
+) -> list[Finding]:
+    """比對每筆已存紀錄的 source_tier 與**現行登錄表**推導出來的值。
+
+    ⚠️ 本函式**不追溯改寫任何紀錄**。層級凍結在抓取當下是刻意的 provenance：
+    那一刻這個網域確實還沒登錄。要抓的是另一件事——登錄表後來動了，而
+    「舊紀錄還帶著舊層級」沒有任何東西在提。
+
+    後果是實的：`compare_evidence._TIER_CONFIDENCE` 把 1/2/3 讀成 1.0/0.7/0.4，
+    同一篇來源會依撈到哪一筆紀錄給出不同信心，而**兩筆看起來都正常**。
+
+    每一筆漂移都要在 `data/tier_drift_ack.json` 登記過，且登記的兩個層級要對得上
+    現況——對不上代表以為登記過了而事實早就變了（同 generator_literals_check 的
+    FROZEN 行號會漂移）。處置（要不要沿用那筆舊紀錄）是人的判斷，本函式不代決。
+    """
+    suffixes = load_tier_suffixes() if suffixes is None else suffixes
+    acks = {} if acks is None else acks
+    findings: list[Finding] = []
+
+    drifted: dict[str, tuple[dict, int, int]] = {}
+    by_url: dict[str, set[int]] = {}
+    for record in records:
+        url = record.get("final_url") or record.get("url") or ""
+        stored = record.get("source_tier")
+        if not url or not isinstance(stored, int):
+            continue
+        # 層級推導與 build_record 看的是同一個面（final_url 優先），兩邊各取一個面
+        # 的話，「重算說漂了」會變成本函式自己造出來的假漂移。
+        current, _ = derive_tier(url, registry, suffixes)
+        by_url.setdefault(str(record.get("url") or url), set()).add(stored)
+        if stored != current:
+            drifted[_record_id(record)] = (record, stored, current)
+
+    for rid, (record, stored, current) in sorted(drifted.items()):
+        ack = acks.get(rid)
+        url = record.get("url", "")
+        if ack is None:
+            findings.append(
+                Finding("FATAL", "TIER_DRIFT_UNACKED",
+                        f"紀錄 {rid} 存的是第 {stored} 層，現行登錄表推導為第 {current} 層"
+                        f"（{url}）——請在 data/tier_drift_ack.json 登記這筆漂移與理由；"
+                        "舊紀錄不改寫，登記的是「有人知道這件事」")
+            )
+            continue
+        if ack.get("stored_tier") != stored or ack.get("current_tier") != current:
+            findings.append(
+                Finding("FATAL", "TIER_ACK_STALE",
+                        f"紀錄 {rid} 的登記寫 {ack.get('stored_tier')}→{ack.get('current_tier')}，"
+                        f"實際是 {stored}→{current}——登記表自己過期了")
+            )
+        reason = str(ack.get("reason", "")).strip().lower()
+        if reason in _PLACEHOLDER_REASONS:
+            findings.append(
+                Finding("FATAL", "TIER_ACK_NO_REASON",
+                        f"紀錄 {rid} 的登記沒有理由（{ack.get('reason', '')!r}）"
+                        "——「還沒想過」不是理由")
+            )
+
+    for rid in sorted(set(acks) - set(drifted)):
+        findings.append(
+            Finding("FATAL", "TIER_ACK_ORPHAN",
+                    f"登記表有 {rid}，但那筆紀錄現在沒有漂移（或已不存在）"
+                    "——登記留著會讓人以為還在顧著一件早就不成立的事")
+        )
+
+    for url, tiers in sorted(by_url.items()):
+        if len(tiers) > 1:
+            shown = "、".join(f"第 {t} 層" for t in sorted(tiers))
+            findings.append(
+                Finding("WARN", "SAME_URL_TIER_SPLIT",
+                        f"{url} 有多筆紀錄、層級不同（{shown}）——"
+                        "compare_evidence 的信心會依撈到哪一筆而不同")
+            )
+    return findings
+
+
 _SENTENCE_SPLIT = re.compile(r"[。！？\n]")
 # 中文倍量詞：帶這些字的數字與來源原文之間需要換算，而換算不由機器猜（見 normalize_quant）。
 _CJK_SCALE = ("萬", "万", "億", "亿", "兆")
@@ -1072,6 +1181,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--snapshot-dir", default=DEFAULT_SNAPSHOT_DIR, help="原始快照目錄")
     parser.add_argument("--verify", metavar="RECORD", help="用快照重驗既有證據紀錄")
     parser.add_argument("--check-intel", metavar="ITEMS", help="檢查週報 items 的證據覆蓋率")
+    parser.add_argument("--check-tier-drift", action="store_true",
+                        help="檢查已存證據紀錄的層級與現行登錄表是否一致（離線；漂移須在 data/tier_drift_ack.json 登記）")
     parser.add_argument("--check-post", metavar="DRAFT",
                         help="檢查貼文／報告裡每個 [evidence:<id>] 綁定（紀錄在不在、status、數字是否真的在引文裡、層級夠不夠寫死）")
     args = parser.parse_args(argv)
@@ -1085,6 +1196,11 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(items, list):
             return _report([Finding("FATAL", "BAD_INPUT", "items 檔須為 JSON array")])
         return _report(cross_check_intel(items, _load_records(args.out)))
+
+    if args.check_tier_drift:
+        return _report(tier_drift(
+            _load_records(args.out), load_tier_registry(), acks=load_tier_acks()
+        ))
 
     if args.check_post:
         with open(args.check_post, encoding="utf-8") as fh:
