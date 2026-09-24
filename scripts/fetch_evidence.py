@@ -53,10 +53,24 @@ DEFAULT_SNAPSHOT_DIR = os.path.join(_REPO_DIR, "data", "snapshots")
 # `validate_post.py` 定義，本檔只加「紀錄層」的查核。兩邊各寫一份正則的話，語法就會
 # 漂移成「守門說綁到了、查核說沒綁」，而那種不一致兩邊都印得出綠燈。
 try:
-    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
+    from validate_post import (
+    _ATTRIBUTION,
+    _mask_teardown,
+    has_any,
+    normalize_quant,
+    scan_bindings,
+    teardown_text,
+)
 except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
+    from validate_post import (
+    _ATTRIBUTION,
+    _mask_teardown,
+    has_any,
+    normalize_quant,
+    scan_bindings,
+    teardown_text,
+)
 
 # 抓取身分。**帶聯絡信箱是 SEC 的硬性要求**——SEC EDGAR 的存取政策要求 User-Agent
 # 裡有可回聯的聯絡方式，不帶就回 403，而 403 與「這份文件不存在」在呼叫端長得一樣。
@@ -804,6 +818,60 @@ def _sentences_of(text: str, raw: str) -> list[str]:
     return [seg for seg in _SENTENCE_SPLIT.split(_mask_teardown(text)) if raw in seg]
 
 
+# 拆解「來源層級」那一列宣稱的層級。第一層最強，所以宣稱第一層最需要背書。
+_TIER_CLAIMS = (
+    (1, ("第一層", "first-tier", "tier 1")),
+    (2, ("第二層", "second-tier", "tier 2")),
+)
+
+
+def _tier_claim_findings(text: str, records: list[dict]) -> list[Finding]:
+    """拆解宣稱「有第一層來源」時，要真的有一筆該層級、status=OK 的紀錄綁在這篇上。
+
+    **為什麼這一關在這支而不在 `validate_post`**：這支讀得到 `data/evidence/`，
+    那支是離線純文字守門。分工不變。
+
+    **為什麼要這一關**：`SKILL.md:158` 寫著「別靠拆解充數」，而那是一句叮嚀——實測
+    拆解寫「來源層級：我說是第一層就是第一層」，validate 與 check-post 都 exit 0。
+    宣稱層級是**免費的**，而層級正是這整套護欄唯一真正管用的那一關
+    （`cross_check_post` 的 docstring 自己寫著「層級那一關才是重點，存在性不是」）。
+    這一關把宣稱從免費變成要付一筆紀錄。
+
+    ⚠️ **嚴重度是 WARN 不是 FATAL，而且這是改過的**。第一版寫 FATAL，當場擋下今天
+    最誠實的那一份草稿——它的拆解寫「風險因子原文為第一層**但擷取工具遭拒、無留存快照**」，
+    也就是主動揭露沒有背書。**誠實揭露與心存僥倖在文字上分不開**（兩者都含「第一層」
+    且都沒有紀錄），用 FATAL 等於懲罰我們想要的那個行為。
+    ⚠️ 刻意**不**靠認「無留存快照」這類字眼來放行：那會變成「說對咒語就過」，
+    而措辭是自由文字——那正是這一輪一直在抓的那種繞過方式。分不開就交人判。
+
+    ⚠️ **只驗「說有而其實沒有」這一個方向**。反方向（有第一層紀錄而拆解謙虛地少報）
+    不驗——那要讀語意，而且少報不會讓讀者高估證據。
+    ⚠️ **也不驗「這一篇的每個數字都追到第一層」**，那是 NUM_UNBOUND 與逐筆綁定的事。
+    """
+    block = teardown_text(text)
+    if not block:
+        return []
+    scan = scan_bindings(text)
+    bound_ids = {b.record_id for b in scan.bindings}
+    tiers = {
+        int(r.get("source_tier") or 0)
+        for r in records
+        if str(r.get("content_sha256", ""))[:16] in bound_ids and r.get("status") == "OK"
+    }
+    out: list[Finding] = []
+    for tier, aliases in _TIER_CLAIMS:
+        if has_any(block, aliases) and not any(t and t <= tier for t in tiers):
+            names = "／".join(aliases)
+            out.append(
+                Finding("WARN", "TIER_CLAIM_UNBACKED",
+                        f"素材拆解提到{names}來源，但這篇沒有任何一筆該層級、status=OK "
+                        f"且已綁定的證據紀錄。兩種情況都長這樣，請人分："
+                        f"(a) 拆解已明講那一層抓不到、沒有快照——那是**正確**的寫法，本條略過；"
+                        f"(b) 宣稱了而其實沒有——那要補紀錄或把層級改掉")
+            )
+    return out
+
+
 def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") -> list[Finding]:
     """貼文／報告裡每個 `[evidence:<id>]` 綁定的**紀錄層**查核。
 
@@ -818,13 +886,13 @@ def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") 
       - 仍然依賴有人跑它：貼文不進版控所以沒有 pre-commit，CI 也看不到。
     """
     scan = scan_bindings(text)
+    findings = _tier_claim_findings(text, records)
     by_id: dict[str, dict] = {}
     for record in records:
         rid = str(record.get("content_sha256", ""))[:16]
         if rid and (rid not in by_id or record.get("status") == "OK"):
             by_id[rid] = record
 
-    findings: list[Finding] = []
     for binding in scan.bindings:
         record = by_id.get(binding.record_id)
         if record is None:

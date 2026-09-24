@@ -918,3 +918,88 @@ class EnglishTierMarkerTests(unittest.TestCase):
 
     def test_chinese_digest_still_flagged(self):
         self.assertIn("NO_TIER", _codes("本期選讀\n\n第一則，記憶體漲價。非投資建議。\n"))
+
+
+class CjkNumeralTests(unittest.TestCase):
+    """漢字數字是「有數字就要有出處」這條規則的**正字法大小的後門**。
+
+    ⚠️ 繞過的樣子與通過一模一樣：同一組數字寫成阿拉伯數字被擋，寫成漢字全綠。
+    收哪些字是量出來的——樣本是 repo 裡 16 份中文散文（78,590 字元）＋對抗樣本。
+    """
+
+    QUANTITIES = ("毛利率逾八成", "季增幅都在七成上下", "一天蒸發兩兆市值",
+                  "資本支出四百二十億美元", "升息至百分之三點七五",
+                  "營收三千萬元", "獲利翻兩倍")
+    PROSE = ("萬億兆的數字對不上", "中性一點", "差異只在兩點", "列多一點",
+             "保守了一點", "一成不變的規則", "萬一出錯", "十分重要",
+             "三思而後行", "第三層來源", "四個象限", "一脈相承",
+             "十二比零全票通過", "二〇二六年第三季")
+
+    def test_cjk_quantities_need_a_source(self):
+        for phrase in self.QUANTITIES:
+            with self.subTest(phrase=phrase):
+                self.assertIn("NUM_NO_SOURCE", _codes(phrase + "。非投資建議。\n"))
+
+    def test_ordinary_chinese_prose_is_not_a_quantity(self):
+        """這些全是 repo 裡真實存在的句子或常見成語。誤報會讓人忽略這個碼。"""
+        for phrase in self.PROSE:
+            with self.subTest(phrase=phrase):
+                self.assertNotIn("NUM_NO_SOURCE", _codes(phrase + "。非投資建議。\n"))
+
+    def test_scale_characters_alone_are_not_a_number(self):
+        """`萬億兆` 全是位數字——命中的是 `QUALITY_GATES_AUDIT.md` 討論單位本身那一句。
+        所以數字串**必須含至少一個真數字**。
+        """
+        from validate_post import _QUANT
+
+        self.assertEqual([m.group() for m in _QUANT.finditer("帶萬億兆的數字")], [])
+        self.assertEqual([m.group() for m in _QUANT.finditer("蒸發兩兆")], ["兩兆"])
+
+    def test_dian_is_deliberately_excluded(self):
+        """`點` 退掉是量出來的：8 次命中全是誤報。這條釘住那個決定。"""
+        from validate_post import _CJK_UNITS
+
+        self.assertNotIn("點", _CJK_UNITS.replace("個百分點", ""))
+
+
+class TeardownShapeTests(unittest.TestCase):
+    """拆解是這份輸出裡**唯一被刻意排除在檢查之外**的區塊。
+
+    ⚠️ 實測：整段缺席 exit 0；寫「來源層級：我說是第一層就是第一層」也 exit 0。
+    `SKILL.md:158` 寫著「別靠拆解充數」，而那是一句叮嚀，沒有任何東西在看。
+    """
+
+    FULL = ("素材拆解\n"
+            "- 事實候選（可溯源）：某數字\n"
+            "- 觀點區（轉述處理）：某說法\n"
+            "- 來源層級：第三層\n"
+            "- 不採用的情緒敘事：某框架\n"
+            "- 數字綁定：無\n"
+            "\n## LinkedIn 版\n內文。非投資建議。\n")
+
+    def test_complete_teardown_is_clean(self):
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes(self.FULL))
+
+    def test_missing_rows_are_named(self):
+        text = self.FULL.replace("- 觀點區（轉述處理）：某說法\n", "").replace("- 數字綁定：無\n", "")
+        findings = [f for f in analyze(text) if f.code == "TEARDOWN_INCOMPLETE"]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("觀點區", findings[0].message)
+        self.assertIn("數字綁定", findings[0].message)
+
+    def test_absent_teardown_is_deliberately_not_flagged(self):
+        """⚠️ **缺席不報是刻意的**：`SKILL.md:118` 明文允許「驗證檔放三版內文即可」，
+        要求拆解會讓**文件寫的工作流**每次都紅，而每次都紅的閘門會退化成沒人看的雜訊。
+        缺席那件事人讀輸出就看得見；欄位空洞看不見。
+        """
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes("內文。非投資建議。\n"))
+
+    def test_english_teardown_rows_count(self):
+        text = ("Source teardown\n"
+                "- Verifiable facts: a number\n"
+                "- Opinion (attributed): a claim\n"
+                "- Source tier: third-tier\n"
+                "- Rejected framings: a frame\n"
+                "- Number bindings: none\n"
+                "\n## LinkedIn 版\nBody. Not investment advice.\n")
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes(text))

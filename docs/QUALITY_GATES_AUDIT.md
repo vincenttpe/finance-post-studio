@@ -97,7 +97,7 @@ GET /repos/vincenttpe/finance-post-studio   -> private = True
 |------|------|------|
 | 單元測試 | ✅ 存在且全綠（CI 已接，見下） | **以下為 2026-09-01 稽核當時的快照**：`tests/` 五檔 993 行 vs `scripts/` 五檔 1,414 行、129 tests OK / 0.014s。⚠️ 快照不隨 repo 更新，要現況請自己跑 `python3 -m unittest discover -s tests` |
 | 啟動路徑模擬 | ✅ 正確 | 測試以 `sys.path.insert(…, "scripts")` 模擬 `python3 scripts/x.py` 的 `sys.path[0]`，與真實執行方式一致 |
-| 涵蓋的檢查碼 | ✅ **14/14 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE MISSING_PLATFORM NO_DISCLAIMER NO_TIER NUM_NO_SOURCE NUM_UNBOUND PUNCT PUNCT_QUOTE THREADS_LEN`。⚠️ 這一列是**現況**不是快照，由 `RemedyCoverageTests` 核對：碼加了而這一列沒跟上就紅——本列已經過期過一次（停在 12 碼而實際 14） |
+| 涵蓋的檢查碼 | ✅ **15/15 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE MISSING_PLATFORM NO_DISCLAIMER NO_TIER NUM_NO_SOURCE NUM_UNBOUND PUNCT PUNCT_QUOTE TEARDOWN_INCOMPLETE THREADS_LEN`。⚠️ 這一列是**現況**不是快照，由 `RemedyCoverageTests` 核對：碼加了而這一列沒跟上就紅——本列已經過期過兩次（停在 12 碼而實際 14；停在 14 而實際 15，後者是加 `TEARDOWN_INCOMPLETE` 時當場紅的） |
 | 遮蔽機制反向測試 | ⚠ **僅 WARN 級** | 涵蓋 `BULLET`（`tests/test_validate_post.py:185`）、`HYPE`（`:194`）、`:154`；**FATAL 三碼未涵蓋**，見 F2 |
 
 **測試量體與品質都不差**，唯一問題是它們只在有人手動跑時存在。
@@ -300,3 +300,31 @@ EFM-015：`pytest` 的 `sys.path[0]` 是所有啟動方式中最寬鬆的，於�
    **仍未實測**：F3 建議的數字正則其誤報率、F1 的 CI 設定本身。
 2. **§1.3 不是缺陷宣告**。「既有測試殺不殺得掉 mutant」目前無資料，兩個方向都不成立。
 3. **F3 的中間手段未經誤報率評估**。數字正則在真實貼文上的 FP 率未知。
+
+
+---
+
+## 補記（2026-09-24）：素材拆解從「完全沒有檢查」到「形狀有檢查」
+
+稽核當時沒有量到的一件事：**拆解區塊是這份輸出裡唯一被刻意排除在檢查之外的區塊**，
+而 `validate_post.py` 裡唯一提到它的程式碼是拿來**遮蔽**它的。遮蔽的理由正當（條列會
+誤觸 `BULLET`、「不採用的情緒敘事」會複述喊單字眼誤觸 `HYPE`），副作用是：
+
+| 實測 | 當時結果 |
+|---|---|
+| 拆解整段缺席 | `OK：未發現問題`，exit 0 |
+| 拆解寫「來源層級：我說是第一層就是第一層」 | `OK：未發現問題`，exit 0 |
+
+`SKILL.md:158` 自己寫著「別靠拆解充數」——**那是一句叮嚀，T0，沒有任何東西在看。**
+
+現況（2026-09-24）分兩層落地：
+
+- `validate_post` 的 **`TEARDOWN_INCOMPLETE`**（WARN）：拆解在、而 `SKILL.md` 步驟 0
+  規定的五列缺了幾列。⚠️ **缺席刻意不報**——`SKILL.md:118` 明文允許「驗證檔放三版內文
+  即可」，要求拆解會讓文件寫的工作流每次都紅，而每次都紅的閘門會退化成沒人看的雜訊。
+- `fetch_evidence --check-post` 的 **`TIER_CLAIM_UNBACKED`**（WARN）：拆解提到第一／二層
+  而這篇沒有該層級、`status=OK`**且已綁定**的紀錄。未綁定的紀錄不算背書，否則
+  `data/evidence/` 裡有一筆第一層，之後每一篇都可以自稱第一層。
+
+⚠️ **驗得到的是形狀，不是誠意。** 「不採用的情緒敘事」寫「無」與真的沒考慮過長得一模一樣，
+「事實候選」是否真的可溯源也要讀語意。**那一半留在 T0，明文不假裝驗過。**

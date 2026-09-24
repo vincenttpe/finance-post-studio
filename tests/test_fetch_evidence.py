@@ -834,3 +834,63 @@ class CrossCheckPostTests(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(derive_tier(url, registry, suffixes)[0], tier)
+
+
+class TierClaimBackingTests(unittest.TestCase):
+    """拆解宣稱的層級要有紀錄背書——`SKILL.md:158` 的「別靠拆解充數」的執行層。
+
+    ⚠️ 嚴重度刻意是 WARN：誠實揭露（「第一層但擷取工具遭拒、無留存快照」）與心存僥倖
+    在文字上分不開，用 FATAL 等於懲罰我們想要的行為。第一版寫 FATAL，當場擋下當天
+    最誠實的那一份草稿。也刻意**不**靠認「無留存快照」這類字眼放行——那會變成
+    「說對咒語就過」，而措辭是自由文字。
+    """
+
+    TEARDOWN = ("素材拆解\n"
+                "- 事實候選（可溯源）：某數字\n"
+                "- 來源層級：{tier}\n"
+                "- 數字綁定：22% [evidence:{rid}#share]\n"
+                "\n正文：比重是 22%。非投資建議。\n")
+
+    @staticmethod
+    def _record(tier):
+        return {"content_sha256": "a" * 64, "status": "OK", "source_tier": tier,
+                "url": "https://example.com/x", "fields": {"share": "22%"},
+                "evidence": [{"field": "share", "quote": "22%"}]}
+
+    def _codes(self, tier_text, record_tier):
+        text = self.TEARDOWN.format(tier=tier_text, rid="a" * 16)
+        return {f.code for f in cross_check_post(text, [self._record(record_tier)])}
+
+    def test_claiming_first_tier_without_a_first_tier_record_is_flagged(self):
+        self.assertIn("TIER_CLAIM_UNBACKED", self._codes("第一層", 3))
+
+    def test_claiming_first_tier_with_a_first_tier_record_is_clean(self):
+        self.assertNotIn("TIER_CLAIM_UNBACKED", self._codes("第一層", 1))
+
+    def test_a_first_tier_record_also_backs_a_second_tier_claim(self):
+        """宣稱第二層而手上有第一層，是**更強**不是不符。"""
+        self.assertNotIn("TIER_CLAIM_UNBACKED", self._codes("第二層", 1))
+
+    def test_english_tier_claim_is_recognised(self):
+        self.assertIn("TIER_CLAIM_UNBACKED", self._codes("first-tier", 3))
+
+    def test_it_is_a_warning_not_a_blocker(self):
+        text = self.TEARDOWN.format(tier="第一層", rid="a" * 16)
+        hits = [f for f in cross_check_post(text, [self._record(3)])
+                if f.code == "TIER_CLAIM_UNBACKED"]
+        self.assertEqual([f.severity for f in hits], ["WARN"])
+
+    def test_no_teardown_means_no_claim_to_check(self):
+        text = "正文：比重是 22% [evidence:" + "a" * 16 + "#share]。非投資建議。\n"
+        self.assertNotIn("TIER_CLAIM_UNBACKED",
+                         {f.code for f in cross_check_post(text, [self._record(3)])})
+
+    def test_an_unbound_first_tier_record_does_not_count(self):
+        """紀錄存在但沒綁在這篇上，不算背書——否則 `data/evidence/` 裡有一筆第一層，
+        之後每一篇都可以自稱第一層。
+        """
+        text = self.TEARDOWN.format(tier="第一層", rid="a" * 16)
+        other = self._record(1)
+        other["content_sha256"] = "b" * 64
+        codes = {f.code for f in cross_check_post(text, [self._record(3), other])}
+        self.assertIn("TIER_CLAIM_UNBACKED", codes)

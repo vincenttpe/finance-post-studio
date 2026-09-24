@@ -158,6 +158,25 @@ _TEARDOWN_LABELS = (
     "rejected", "number binding", "number bindings", "language note",
 )
 _TEARDOWN_LABEL_MIN = 1
+# `SKILL.md` 步驟 0 規定的五列。**拆解是這份輸出裡唯一被刻意排除在檢查之外的區塊**
+# （遮蔽的理由正當：條列會誤觸 BULLET、「不採用的情緒敘事」會複述喊單字眼誤觸 HYPE），
+# 副作用是**它整段缺席、或內容整段編造，驗證器都回報全綠**——實測寫
+# 「來源層級：我說是第一層就是第一層」exit 0。`SKILL.md:158` 自己寫著「別靠拆解充數」，
+# 而那是一句叮嚀，沒有任何東西在看。
+#
+# ⚠️ **只在拆解存在時才驗它的欄位**，缺席不報。理由是 `SKILL.md:118` 明文允許
+# 「驗證檔放三版內文即可」——要求拆解會讓**文件寫的工作流**每次都紅，而每次都紅的
+# 閘門會退化成沒人看的雜訊。缺席那件事人讀輸出就看得見，欄位空洞看不見。
+#
+# ⚠️ **驗得到的是形狀，不是誠意**：「不採用的情緒敘事」寫「無」與真的沒考慮過長得
+# 一模一樣。那一半留在 T0，明文不假裝驗過。
+_TEARDOWN_REQUIRED = (
+    ("事實候選", "verifiable facts", "fact candidates"),
+    ("觀點區", "opinion"),
+    ("來源層級", "source tier"),
+    ("不採用", "rejected"),
+    ("數字綁定", "number binding", "numeric binding"),
+)
 # 導讀/週報/法說的選讀節標記——出現任一即表示這是「每則須標來源層級」的長文體。
 # 英文別名同理：只認中文會讓英文導讀**永遠不報** NO_TIER（實測：零層級標註全綠）。
 _CURATION_MARKERS = (
@@ -197,11 +216,30 @@ _QUANT_WORD_UNITS = (
 # 貨幣符號 ＋ 數值：**沒有量詞也算**，因為 `$420` 本身就是一個具體金額。
 _QUANT_CURRENCY = r"US\$|NT\$|HK\$|RMB|USD|EUR|JPY|[$€£¥]"
 _QUANT_SCALE = r"trillion|billion|million|thousand|tn|bn|mn"
+# 漢字數字。⚠️ **這是一個正字法大小的後門**：同一組數字寫成阿拉伯數字會被擋，寫成
+# 漢字就完全隱形——實測「毛利率五成九點五，資本支出四百二十億美元」零回報，而**繞過
+# 的樣子與通過一模一樣**。
+#
+# **收哪些字是量出來的**（樣本：repo 裡 16 份中文散文共 78,590 字元 ＋ 對抗樣本 15 句）：
+#   - **`點` 退掉**：8 次命中全是誤報（「中性一點」「差異只在兩點」「列多一點」
+#     「保守了一點」）。指數點數是真單位，但日常用法壓倒性地多。
+#   - **`成` 收進來**：2 次命中全是真的（「毛利率逾八成」「季增幅都在七成上下」），
+#     只需對 `一成不變` 加負向預查。
+#   - **數字串必須含至少一個真數字**：`萬億兆` 全是位數字，命中的是
+#     `QUALITY_GATES_AUDIT.md` 討論單位本身那一句。所以位數字不能單獨構成數量。
+_CJK_DIGIT = "一二三四五六七八九十兩零〇"
+_CJK_SCALE = "百千萬億兆"
+_CJK_RUN = f"[{_CJK_SCALE}]*[{_CJK_DIGIT}][{_CJK_DIGIT}{_CJK_SCALE}]*"
+_CJK_UNITS = r"成(?!不變)|倍|個百分點|元|美元|美金|日圓|人民幣|億|兆|萬"
 _QUANT = re.compile(
     r"(?:"
     r"(?<![\w.])\d+(?:[.,]\d+)*\s*(?:" + _QUANT_SYMBOL_UNITS + r")"
     r"|(?<![\w.])\d+(?:[.,]\d+)*\s*(?:" + _QUANT_WORD_UNITS + r")\b"
     r"|(?:" + _QUANT_CURRENCY + r")\s*\d+(?:[.,]\d+)*(?:\s*(?:" + _QUANT_SCALE + r")\b)?"
+    # 漢字數字兩種形狀：數字串＋單位，以及「百分之…」（後者自帶 `點` 當小數點，
+    # 所以整串一起認——單獨的 `點` 是誤報來源，見上方註解）
+    r"|" + _CJK_RUN + r"\s*(?:" + _CJK_UNITS + r")"
+    r"|百分之" + _CJK_RUN + r"(?:點" + _CJK_RUN + r")?"
     r")",
     re.IGNORECASE,
 )
@@ -261,6 +299,7 @@ _REMEDIES: dict[str, str] = {
     "NUM_NO_SOURCE": "補第一手來源，或把數字改成定性描述",
     "NUM_UNBOUND": "這篇已經在用證據綁定了，剩下的數字也要綁：跑 `fetch_evidence.py` 取得紀錄 id，寫成 `[evidence:<id>]`（正文行內或素材拆解的「數字綁定」列），再用 `--check-post` 查核",
     "CTA": "人判：若是自身建議則刪除；若是引述／批判性提及則可保留",
+    "TEARDOWN_INCOMPLETE": "補上缺的那幾列（格式見 SKILL.md 步驟 0）。沒有具體數字時「數字綁定」寫「無」也算填",
     "HASHTAG": "LinkedIn 上限 0-2 個，其餘平台不堆砌",
     "THREADS_LEN": "濃縮該則，或拆成接龍",
 }
@@ -300,6 +339,33 @@ def _teardown_lines(lines: list[str]) -> set[int]:
             continue
         i += 1
     return marked
+
+
+def teardown_text(text: str) -> str:
+    """拆解區塊的原文（沒有就回空字串）。`fetch_evidence` 要讀它宣稱的層級。
+
+    兩邊共用同一份界定（`_teardown_lines`），不各認一次——不然「哪幾行算拆解」會在
+    兩支腳本之間漂移，而漂移之後兩邊各自看起來都正常。
+    """
+    lines = text.split("\n")
+    marked = _teardown_lines(lines)
+    return "\n".join(lines[i] for i in sorted(marked))
+
+
+def teardown_gaps(text: str) -> tuple[str, ...]:
+    """拆解區塊缺了哪幾列（回傳第一個別名當代表名）。沒有拆解區塊就回空。
+
+    **只驗形狀**：欄位在不在。欄位裡寫的是不是真的，這支看不出來也不假裝看得出來。
+    """
+    lines = text.split("\n")
+    marked = _teardown_lines(lines)
+    if not marked:
+        return ()
+    body = "\n".join(lines[i] for i in sorted(marked)).casefold()
+    return tuple(
+        aliases[0] for aliases in _TEARDOWN_REQUIRED
+        if not any(alias.casefold() in body for alias in aliases)
+    )
 
 
 def _mask_teardown(text: str) -> str:
@@ -486,6 +552,7 @@ def _sample(values: tuple[str, ...] | list[str]) -> str:
 def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     findings: list[Finding] = []
     scan = scan_bindings(text)   # MUST 在遮蔽之前：綁定列就在要被遮蔽的那幾行裡
+    gaps = teardown_gaps(text)   # 同理：要看得到還沒被遮蔽的那幾行
     text = _mask_self_check(text)
     text = _mask_teardown(text)
 
@@ -566,6 +633,17 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
             Finding(
                 "WARN", "NUM_UNBOUND",
                 f"已綁定 {len(scan.bindings)} 個數字，但這些還沒綁：{_sample(scan.unbound)}",
+            )
+        )
+
+    # WARN: 拆解區塊在、而 SKILL.md 步驟 0 規定的欄位缺了幾列。
+    # **缺席不報**（見 _TEARDOWN_REQUIRED 上方註解）；驗的是形狀不是誠意。
+    if gaps:
+        findings.append(
+            Finding(
+                "WARN", "TEARDOWN_INCOMPLETE",
+                f"素材拆解缺這幾列：{'、'.join(gaps)}"
+                "——拆解是驗證器唯一不看內容的區塊，欄位缺了沒有別的東西會發現",
             )
         )
 

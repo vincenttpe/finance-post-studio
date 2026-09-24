@@ -115,7 +115,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    # 或驗殘留：... normalize_punctuation.py --check /tmp/draft.txt
    ```
    > 全形標點是確定性轉換，LLM 手打不穩定；這一步把它收斂成程式規則，等同主專案「硬規則用 code 強制」的原則。
-6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））。**數字偵測中英文都認**：`$4.2 billion`／`59.5 percent`／`15 percentage points`／`1.2 million units` 與中文單位同等對待（裸數字仍刻意不算——年份、月份、則數會誤報）與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE——**中英文標題都認**（`素材拆解`／`Source teardown`、`自我檢查：`／`Self-check:`；英文拆解的綁定宣告列寫 `Number bindings:` 也解析得到）。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
+6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**素材拆解欄位缺列**（`TEARDOWN_INCOMPLETE`）／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））。**數字偵測中英文都認**：`$4.2 billion`／`59.5 percent`／`15 percentage points`／`1.2 million units` 與中文單位同等對待（裸數字仍刻意不算——年份、月份、則數會誤報）。**漢字數字也認**（`八成`／`兩兆`／`四百二十億美元`／`百分之三點七五`）——⚠️ 這條以前是個正字法大小的後門：同一組數字寫成漢字就完全隱形。`點` 刻意不收（「中性一點」「差異只在兩點」誤報壓倒性地多），位數字不能單獨構成數量與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE——**中英文標題都認**（`素材拆解`／`Source teardown`、`自我檢查：`／`Self-check:`；英文拆解的綁定宣告列寫 `Number bindings:` 也解析得到）。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py --bundle /tmp/three_versions.txt
    ```
@@ -127,7 +127,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py --check-post /tmp/three_versions.txt
    ```
    FATAL（`NO_EVIDENCE` 紀錄不存在／`EVIDENCE_NOT_OK` 擷取失敗／`FIELD_NOT_IN_EVIDENCE` 綁到紀錄沒有的
-   欄位／`VALUE_NOT_IN_EVIDENCE` 數字不在該欄位的引文裡／`TIER_NOT_FIRST` 第二三層卻寫成本文事實）必修。
+   欄位／`VALUE_NOT_IN_EVIDENCE` 數字不在該欄位的引文裡／`TIER_NOT_FIRST` 第二三層卻寫成本文事實）必修。另有 WARN `TIER_CLAIM_UNBACKED`：**拆解提到第一／二層而這篇沒有該層級、已綁定的紀錄**——⚠️ 這條是 WARN 不是 FATAL，因為「已明講那一層抓不到、沒有快照」是**正確**的寫法，與心存僥倖在文字上分不開，所以交人分。
    ⚠️ **一個已知漏抓**：帶萬／億／兆的數字對不上時只是 WARN 不是 FATAL（單位換算是合法的 FP 來源），
    而中文財經寫法裡多數大數字落在這個分支——那是刻意的漏抓，不是「查過了沒事」。⚠️ **它只能證明「某個抓回來的快照裡有一句含這個
    數字」**——不能證明數字為真、脈絡對、因果成立；找一個複述該數字的第三層頁面照樣產生 `status=OK`
