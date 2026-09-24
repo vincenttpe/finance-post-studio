@@ -122,3 +122,26 @@ grep -n '~/.claude/skills' SKILL.md references/*.md | wc -l   # 18
 git ls-files | grep DS_Store                      # 2
 grep -n "NUM_NO_SOURCE" scripts/validate_post.py  # :88 抑制詞、:255 WARN
 ```
+
+
+---
+
+## 補記（2026-09-24）：第 5 列的孤兒那一半已執行
+
+`partner-docset-template.md` 已由 `references/` 移到 `docs/PARTNER_DOCSET_TEMPLATE.md`
+（理由照本列：個人／合作資料不隨 skill 散布；`references/` 是 skill 的 payload）。
+
+⚠️ **那件事在本文件點名之後仍然躺了一段時間**——全 repo 零指向、SKILL.md 零次提及，
+而**已知而沒被擋住的東西，看起來跟沒問題一樣**。所以同時補了
+`tests/test_skill_reachability.py`，兩個方向都驗：
+
+- `references/` 底下每一份 `.md` 都要在 SKILL.md 被提到（孤兒偵測）
+- SKILL.md 提到的每一個 `references/...` 都要真的存在（斷鏈偵測）
+
+⚠️ **驗得到的是「有沒有被指名」，不是「有沒有被讀」**。SKILL.md 寫著要讀而模型跳過去，
+這一支看不出來，那一半是 T0。
+
+**這一列還有一半沒做**：`data/instances/techsoda/style-profile.md` 仍在版控內
+（repo 內查無依賴）。⚠️ 那一半要先決定的是**移出還是 ignore**，而且要知道
+**兩者都不會把內容從 git 歷史裡移除**——真的當敏感資料處理就不只是改追蹤狀態。
+未裁。

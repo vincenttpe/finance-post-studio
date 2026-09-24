@@ -1,0 +1,64 @@
+{
+  "source": "oracle-q1fy27",
+  "retrieved_at": "2026-09-24T15:13:17+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0001341439/000119312526387905/orcl-ex99_1.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/1341439/000119312526387905/orcl-ex99_1.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "837ee57461b141374826cf0fb24843c69487e46af663c3f08169cec9acd8cb3d",
+  "byte_len": 1324606,
+  "status": "OK",
+  "fields": {
+    "fcf_q1fy27": "negative 5 billion",
+    "ocf_q1fy27": "23 billion up 184%",
+    "rpo": "664 billion",
+    "dc_capacity_added": "850MW",
+    "capex_q1fy27": "28,499",
+    "atm_equity": "19,909"
+  },
+  "evidence": [
+    {
+      "field": "fcf_q1fy27",
+      "quote": "Free cash flow was negative $5 billion for Q1 as Oracle continued to execute on investments to support the growth of its Cloud Infrastructure business",
+      "scope": "text"
+    },
+    {
+      "field": "ocf_q1fy27",
+      "quote": "record Q1 operating cash flow of $23 billion, up 184%",
+      "scope": "text"
+    },
+    {
+      "field": "rpo",
+      "quote": "Remaining Performance Obligations or RPO up $209 billion year-over-year to $664 billion",
+      "scope": "text"
+    },
+    {
+      "field": "dc_capacity_added",
+      "quote": "with the delivery of 850MW additional datacenter capacity",
+      "scope": "text"
+    },
+    {
+      "field": "capex_q1fy27",
+      "quote": "Capital expenditures &#160; (28,499 ) &#160; &#160; (8,502 ) Net cash used for investing",
+      "scope": "text"
+    },
+    {
+      "field": "atm_equity",
+      "quote": "at-the-market program, net of issuance costs &#160; 19,909",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "a4dedd2658dc49a76c414c175c8150c9ef12157ce3b90c819406f48bb135406e",
+  "snapshot_path": "data/snapshots/837ee57461b141374826cf0fb24843c69487e46af663c3f08169cec9acd8cb3d.raw"
+}

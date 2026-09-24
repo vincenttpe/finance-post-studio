@@ -11,6 +11,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
+    _load_records,
+    load_tier_acks,
+    tier_drift,
     Fetched,
     apply_extractors,
     list_source_profiles,
@@ -31,6 +34,8 @@ from fetch_evidence import (  # noqa: E402
     verify_quote,
     verify_record,
 )
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _HTML = (
     b"<html><head><style>.p{color:red}</style></head><body>"
@@ -834,3 +839,127 @@ class CrossCheckPostTests(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(derive_tier(url, registry, suffixes)[0], tier)
+
+
+class TierClaimBackingTests(unittest.TestCase):
+    """拆解宣稱的層級要有紀錄背書——`SKILL.md:158` 的「別靠拆解充數」的執行層。
+
+    ⚠️ 嚴重度刻意是 WARN：誠實揭露（「第一層但擷取工具遭拒、無留存快照」）與心存僥倖
+    在文字上分不開，用 FATAL 等於懲罰我們想要的行為。第一版寫 FATAL，當場擋下當天
+    最誠實的那一份草稿。也刻意**不**靠認「無留存快照」這類字眼放行——那會變成
+    「說對咒語就過」，而措辭是自由文字。
+    """
+
+    TEARDOWN = ("素材拆解\n"
+                "- 事實候選（可溯源）：某數字\n"
+                "- 來源層級：{tier}\n"
+                "- 數字綁定：22% [evidence:{rid}#share]\n"
+                "\n正文：比重是 22%。非投資建議。\n")
+
+    @staticmethod
+    def _record(tier):
+        return {"content_sha256": "a" * 64, "status": "OK", "source_tier": tier,
+                "url": "https://example.com/x", "fields": {"share": "22%"},
+                "evidence": [{"field": "share", "quote": "22%"}]}
+
+    def _codes(self, tier_text, record_tier):
+        text = self.TEARDOWN.format(tier=tier_text, rid="a" * 16)
+        return {f.code for f in cross_check_post(text, [self._record(record_tier)])}
+
+    def test_claiming_first_tier_without_a_first_tier_record_is_flagged(self):
+        self.assertIn("TIER_CLAIM_UNBACKED", self._codes("第一層", 3))
+
+    def test_claiming_first_tier_with_a_first_tier_record_is_clean(self):
+        self.assertNotIn("TIER_CLAIM_UNBACKED", self._codes("第一層", 1))
+
+    def test_a_first_tier_record_also_backs_a_second_tier_claim(self):
+        """宣稱第二層而手上有第一層，是**更強**不是不符。"""
+        self.assertNotIn("TIER_CLAIM_UNBACKED", self._codes("第二層", 1))
+
+    def test_english_tier_claim_is_recognised(self):
+        self.assertIn("TIER_CLAIM_UNBACKED", self._codes("first-tier", 3))
+
+    def test_it_is_a_warning_not_a_blocker(self):
+        text = self.TEARDOWN.format(tier="第一層", rid="a" * 16)
+        hits = [f for f in cross_check_post(text, [self._record(3)])
+                if f.code == "TIER_CLAIM_UNBACKED"]
+        self.assertEqual([f.severity for f in hits], ["WARN"])
+
+    def test_no_teardown_means_no_claim_to_check(self):
+        text = "正文：比重是 22% [evidence:" + "a" * 16 + "#share]。非投資建議。\n"
+        self.assertNotIn("TIER_CLAIM_UNBACKED",
+                         {f.code for f in cross_check_post(text, [self._record(3)])})
+
+    def test_an_unbound_first_tier_record_does_not_count(self):
+        """紀錄存在但沒綁在這篇上，不算背書——否則 `data/evidence/` 裡有一筆第一層，
+        之後每一篇都可以自稱第一層。
+        """
+        text = self.TEARDOWN.format(tier="第一層", rid="a" * 16)
+        other = self._record(1)
+        other["content_sha256"] = "b" * 64
+        codes = {f.code for f in cross_check_post(text, [self._record(3), other])}
+        self.assertIn("TIER_CLAIM_UNBACKED", codes)
+
+
+class TierDriftTests(unittest.TestCase):
+    """已存紀錄的層級 vs 現行登錄表。
+
+    紀錄的層級**凍結在抓取當下**，那是刻意的 provenance；抓的是另一件事——
+    登錄表後來動了，而「舊紀錄還帶著舊層級」沒有任何東西在提。實案：
+    `trendforce.com` 登錄成第二層之前抓的那一筆存著第 3 層，而 `compare_evidence`
+    的 `_TIER_CONFIDENCE` 把 3 讀成 0.4、2 讀成 0.7，**兩筆看起來都正常**。
+    """
+
+    REGISTRY = {"known.test": 2}
+
+    def _rec(self, tier, *, url="https://www.known.test/a", sha="a"):
+        return {"url": url, "final_url": url, "source_tier": tier, "content_sha256": sha * 64}
+
+    def _codes(self, records, acks=None):
+        return [f.code for f in tier_drift(records, self.REGISTRY, {}, acks or {})]
+
+    def test_matching_tier_is_silent(self):
+        self.assertEqual(self._codes([self._rec(2)]), [])
+
+    def test_drift_without_acknowledgement_is_fatal(self):
+        self.assertIn("TIER_DRIFT_UNACKED", self._codes([self._rec(3)]))
+
+    def test_acknowledged_drift_is_clean(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "登錄表於抓取後才補上"}}
+        self.assertEqual(self._codes([self._rec(3)], acks), [])
+
+    def test_acknowledgement_with_wrong_tiers_is_stale(self):
+        """登記表自己會過期：以為登記過了，而事實早就變了。"""
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 1, "reason": "x"}}
+        self.assertIn("TIER_ACK_STALE", self._codes([self._rec(3)], acks))
+
+    def test_placeholder_reason_is_rejected(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "待確認"}}
+        self.assertIn("TIER_ACK_NO_REASON", self._codes([self._rec(3)], acks))
+
+    def test_empty_reason_is_rejected(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "  "}}
+        self.assertIn("TIER_ACK_NO_REASON", self._codes([self._rec(3)], acks))
+
+    def test_orphan_acknowledgement_is_reported(self):
+        """漂移消失了而登記還留著，會讓人以為還在顧著一件早就不成立的事。"""
+        acks = {"f" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "x"}}
+        self.assertIn("TIER_ACK_ORPHAN", self._codes([self._rec(2)], acks))
+
+    def test_same_url_with_two_tiers_is_warned(self):
+        acks = {"a" * 16: {"stored_tier": 3, "current_tier": 2, "reason": "x"}}
+        findings = tier_drift([self._rec(3), self._rec(2, sha="b")], self.REGISTRY, {}, acks)
+        split = [f for f in findings if f.code == "SAME_URL_TIER_SPLIT"]
+        self.assertEqual([f.severity for f in split], ["WARN"])
+
+    def test_records_without_a_tier_are_skipped_not_guessed(self):
+        record = self._rec(2)
+        del record["source_tier"]
+        self.assertEqual(self._codes([record]), [])
+
+    def test_repo_evidence_store_has_no_unacknowledged_drift(self):
+        """真 repo 的閘門。紅了要改登記表或降級登錄，**不是**改已存紀錄。"""
+        evidence_dir = os.path.join(_ROOT, "data", "evidence")
+        findings = tier_drift(_load_records(evidence_dir), load_tier_registry(), acks=load_tier_acks())
+        fatal = [f"{f.code}: {f.message}" for f in findings if f.severity == "FATAL"]
+        self.assertEqual(fatal, [], "\n".join(fatal))

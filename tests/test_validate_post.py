@@ -12,7 +12,7 @@ from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-from validate_post import _REMEDIES, analyze, main, normalize_quant, scan_bindings  # noqa: E402
+from validate_post import _REMEDIES, analyze, has_any, main, normalize_quant, scan_bindings  # noqa: E402
 
 
 def _codes(text, **kw):
@@ -754,3 +754,252 @@ class RemedyCoverageTests(unittest.TestCase):
         for code in _REMEDIES:
             self.assertIn(code, row[0], f"稽核文件那一列少了 {code}")
         self.assertIn(f"{len(_REMEDIES)}/{len(_REMEDIES)}", row[0], "宣稱的碼數與實際不符")
+
+
+class EnglishNumberUnitTests(unittest.TestCase):
+    """英文的數字寫法。⚠️ 這個洞與漢字數字那個**不同級**：漢字數字要刻意寫才踩到，
+    `$4.2 billion` 與 `59.5 percent` 是英文的**默認寫法**，所以每次都踩。
+    """
+
+    NATURAL = (
+        "Capex rose to $420 million this quarter.",
+        "Capex rose to $4.2 billion this quarter.",
+        "Capex rose to $4.2bn this quarter.",
+        "The input price is US$0.042 per million tokens.",
+        "Gross margin reached 59.5 percent.",
+        "The gap widened by 15 percentage points.",
+        "Shipments hit 1.2 million units.",
+        "The spread moved 25 bps.",
+    )
+
+    def test_natural_english_quantities_need_a_source(self):
+        for sentence in self.NATURAL:
+            with self.subTest(sentence=sentence):
+                self.assertIn("NUM_NO_SOURCE", _codes(sentence + " Not investment advice.\n"))
+
+    def test_percent_sign_followed_by_punctuation_still_matches(self):
+        """⚠️ 詞界的陷阱：`%` 兩邊都不是文字字元，所以**強制** `\\b` 會讓 `59.5%.`
+        變成抓不到。單位因此分成符號組與字母組，只有字母組加詞界。
+        （第一版試圖寫 `\\b?` —— 零寬斷言不能加量詞，直接 `re.error`。）
+        """
+        self.assertIn("NUM_NO_SOURCE", _codes("Margin was 59.5%. Not investment advice.\n"))
+        self.assertIn("NUM_NO_SOURCE", _codes("毛利率 59.5%。非投資建議。\n"))
+
+    def test_bare_numbers_are_still_not_quantities(self):
+        """原本刻意的取捨沒有被放寬：裸數字多半是年份、月份、則數。"""
+        for sentence in ("In 2026 the third reading was published.",
+                         "Point 3 of the filing.",
+                         "二〇二六年第 3 則。"):
+            with self.subTest(sentence=sentence):
+                self.assertNotIn("NUM_NO_SOURCE", _codes(sentence + " 非投資建議。\n"))
+
+    def test_word_boundary_stops_million_from_matching_millionaire(self):
+        """⚠️ 這條測試第一版**過得不明不白**：樣本句寫的是 `millionaire`，而它含有 `ir`，
+        於是 `_ATTRIBUTION` 裡的 `IR` 把 NUM_NO_SOURCE 整條壓掉——拿掉數字單位的詞界，
+        測試照樣綠。變異測試撈出來的。樣本改成不含 `ir` 的字。
+        """
+        self.assertNotIn("NUM_NO_SOURCE", _codes("A 1.2 millionth of a second. 非投資建議。\n"))
+
+
+class AttributionNeedleBoundaryTests(unittest.TestCase):
+    """`_ATTRIBUTION`／`_DISCLAIMERS` 的拉丁 needle 要走詞界，中日韓走子字串。
+
+    ⚠️ **這是一個由改善引入的迴歸**：為了認英文免責語而把比對改成小寫化之後，
+    `IR`（投資人關係）從「只咬字面大寫的 IR」變成通配符，咬進 `first`／`third`／
+    `their`／`requires`／`direction`／`environment`。後果是**英文文本只要出現那幾個
+    字，`NUM_NO_SOURCE` 就整條失效**——而那些字在英文財經寫作裡避不開。
+    """
+
+    COMMON = ("millionaire", "first", "third", "their", "requires", "direction",
+              "environment", "circuit", "airline", "chair", "spiral")
+
+    def test_two_letter_needle_does_not_match_inside_words(self):
+        from validate_post import _ATTRIBUTION
+
+        for word in self.COMMON:
+            with self.subTest(word=word):
+                self.assertFalse(has_any(word, _ATTRIBUTION), f"{word!r} 不該算成出處標註")
+
+    def test_standalone_ir_is_still_recognised(self):
+        from validate_post import _ATTRIBUTION
+
+        self.assertTrue(has_any("Taken from the company IR page.", _ATTRIBUTION))
+
+    def test_numbers_without_a_source_are_flagged_in_ordinary_english(self):
+        """迴歸的實際後果：這三句寫了數字、零出處，修好前全部不報。"""
+        for sentence in ("Capex rose to $4.2 billion in their first quarter.",
+                         "Margin reached 59.5 percent, the third consecutive gain.",
+                         "Shipments hit 1.2 million units, which requires more capacity."):
+            with self.subTest(sentence=sentence):
+                self.assertIn("NUM_NO_SOURCE", _codes(sentence + " Not investment advice.\n"))
+
+    def test_real_attribution_still_suppresses_it(self):
+        self.assertNotIn("NUM_NO_SOURCE", _codes(
+            "According to the filing, capex rose to $4.2 billion in their first quarter."
+            " Not investment advice.\n"))
+
+    def test_cjk_needles_still_match_as_substrings(self):
+        """中日韓不能走詞界（`\\b` 在 CJK 之間不成立），所以按字元種類分流。"""
+        from validate_post import _ATTRIBUTION, _DISCLAIMERS
+
+        self.assertTrue(has_any("根據研究機構統計，毛利率上升。", _ATTRIBUTION))
+        self.assertTrue(has_any("以上為個人觀察，非投資建議。", _DISCLAIMERS))
+
+
+class EnglishMetaBlockTests(unittest.TestCase):
+    """英文稿的 meta 區塊（自我檢查行、素材拆解）也要被遮蔽。
+
+    ⚠️ 其中 HYPE 那一條是**迴歸測試**：英文喊單偵測上線（2026-09-22）之後、英文遮蔽
+    補上之前，英文拆解裡「不採用的情緒敘事」複述喊單字眼會誤報。加了偵測而沒加遮蔽，
+    等於把一個誤報親手裝上去。
+    """
+
+    EN_TEARDOWN = (
+        "Source teardown\n"
+        "- Verifiable facts: HBM share of DRAM wafer input.\n"
+        "- Rejected framings: the guaranteed returns pitch is excluded.\n"
+        "- Number bindings: 22% [evidence:8d27735d47f68e4d#hbm_wafer_share_2026]\n"
+        "\n"
+        "## LinkedIn 版\n"
+        "The share was 22%. Not investment advice.\n"
+        "\n"
+        "Self-check: ✅ no emoji · ✅ disclosure at the end\n"
+    )
+
+    def test_english_self_check_line_is_masked(self):
+        """**這一格是 FATAL**：不遮蔽的話英文稿會被自己的輸出模板擋下來，
+        而擋下來的理由與「這篇真的放了 emoji」長得一模一樣。
+        """
+        self.assertNotIn("EMOJI", _codes(self.EN_TEARDOWN))
+
+    def test_english_teardown_is_not_body_text(self):
+        codes = _codes(self.EN_TEARDOWN)
+        self.assertNotIn("BULLET", codes)
+        self.assertNotIn("HYPE", codes)
+
+    def test_english_binding_declaration_is_parsed(self):
+        """英文宣告列解析不到時，正文那個數字會被報成未綁——而它明明綁好了。
+        「叫人去綁一個已經綁好的數字」這種訊息會讓人不再相信這個碼。
+        """
+        scan = scan_bindings(self.EN_TEARDOWN)
+        self.assertEqual([(b.value, b.record_id) for b in scan.bindings],
+                         [("22%", "8d27735d47f68e4d")])
+        self.assertEqual(list(scan.unbound), [])
+
+    def test_a_bulleted_block_without_any_teardown_label_is_not_exempt(self):
+        """⚠️ 這一項擋的是「標題字串偶然撞到」，**不是刻意繞過**——見程式註解。"""
+        text = "Source teardown\n- just some bullets\n- and more\n\n## LinkedIn 版\n內文。非投資建議。\n"
+        self.assertIn("BULLET", _codes(text))
+
+    def test_chinese_meta_blocks_still_work(self):
+        text = ("素材拆解\n- 不採用的情緒敘事：某標題喊「這檔必漲、快上車」\n\n"
+                "## LinkedIn 版\n內文（非投資建議）\n自我檢查：✅ 零 emoji\n")
+        codes = _codes(text)
+        self.assertNotIn("HYPE", codes)
+        self.assertNotIn("EMOJI", codes)
+
+
+class EnglishTierMarkerTests(unittest.TestCase):
+    """英文導讀的選讀標記與層級 token。"""
+
+    def test_english_digest_without_tier_labels_is_flagged(self):
+        text = "In this issue\n\nFirst, memory prices rose. Not investment advice.\n"
+        self.assertIn("NO_TIER", _codes(text))
+
+    def test_capitalised_english_tier_token_counts(self):
+        """⚠️ **加了別名而沒改比對方式，看起來跟補好了一模一樣。**
+
+        `In this issue` 句首大寫，對 `"in this issue" in text` 是 False，所以兩邊都要走
+        小寫化比對的 `has_any`，不能用裸 `in`。
+        """
+        text = ("In this issue\n\nFirst, prices rose (Second-tier source). "
+                "Not investment advice.\n")
+        self.assertNotIn("NO_TIER", _codes(text))
+
+    def test_chinese_digest_still_flagged(self):
+        self.assertIn("NO_TIER", _codes("本期選讀\n\n第一則，記憶體漲價。非投資建議。\n"))
+
+
+class CjkNumeralTests(unittest.TestCase):
+    """漢字數字是「有數字就要有出處」這條規則的**正字法大小的後門**。
+
+    ⚠️ 繞過的樣子與通過一模一樣：同一組數字寫成阿拉伯數字被擋，寫成漢字全綠。
+    收哪些字是量出來的——樣本是 repo 裡 16 份中文散文（78,590 字元）＋對抗樣本。
+    """
+
+    QUANTITIES = ("毛利率逾八成", "季增幅都在七成上下", "一天蒸發兩兆市值",
+                  "資本支出四百二十億美元", "升息至百分之三點七五",
+                  "營收三千萬元", "獲利翻兩倍")
+    PROSE = ("萬億兆的數字對不上", "中性一點", "差異只在兩點", "列多一點",
+             "保守了一點", "一成不變的規則", "萬一出錯", "十分重要",
+             "三思而後行", "第三層來源", "四個象限", "一脈相承",
+             "十二比零全票通過", "二〇二六年第三季")
+
+    def test_cjk_quantities_need_a_source(self):
+        for phrase in self.QUANTITIES:
+            with self.subTest(phrase=phrase):
+                self.assertIn("NUM_NO_SOURCE", _codes(phrase + "。非投資建議。\n"))
+
+    def test_ordinary_chinese_prose_is_not_a_quantity(self):
+        """這些全是 repo 裡真實存在的句子或常見成語。誤報會讓人忽略這個碼。"""
+        for phrase in self.PROSE:
+            with self.subTest(phrase=phrase):
+                self.assertNotIn("NUM_NO_SOURCE", _codes(phrase + "。非投資建議。\n"))
+
+    def test_scale_characters_alone_are_not_a_number(self):
+        """`萬億兆` 全是位數字——命中的是 `QUALITY_GATES_AUDIT.md` 討論單位本身那一句。
+        所以數字串**必須含至少一個真數字**。
+        """
+        from validate_post import _QUANT
+
+        self.assertEqual([m.group() for m in _QUANT.finditer("帶萬億兆的數字")], [])
+        self.assertEqual([m.group() for m in _QUANT.finditer("蒸發兩兆")], ["兩兆"])
+
+    def test_dian_is_deliberately_excluded(self):
+        """`點` 退掉是量出來的：8 次命中全是誤報。這條釘住那個決定。"""
+        from validate_post import _CJK_UNITS
+
+        self.assertNotIn("點", _CJK_UNITS.replace("個百分點", ""))
+
+
+class TeardownShapeTests(unittest.TestCase):
+    """拆解是這份輸出裡**唯一被刻意排除在檢查之外**的區塊。
+
+    ⚠️ 實測：整段缺席 exit 0；寫「來源層級：我說是第一層就是第一層」也 exit 0。
+    `SKILL.md:158` 寫著「別靠拆解充數」，而那是一句叮嚀，沒有任何東西在看。
+    """
+
+    FULL = ("素材拆解\n"
+            "- 事實候選（可溯源）：某數字\n"
+            "- 觀點區（轉述處理）：某說法\n"
+            "- 來源層級：第三層\n"
+            "- 不採用的情緒敘事：某框架\n"
+            "- 數字綁定：無\n"
+            "\n## LinkedIn 版\n內文。非投資建議。\n")
+
+    def test_complete_teardown_is_clean(self):
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes(self.FULL))
+
+    def test_missing_rows_are_named(self):
+        text = self.FULL.replace("- 觀點區（轉述處理）：某說法\n", "").replace("- 數字綁定：無\n", "")
+        findings = [f for f in analyze(text) if f.code == "TEARDOWN_INCOMPLETE"]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("觀點區", findings[0].message)
+        self.assertIn("數字綁定", findings[0].message)
+
+    def test_absent_teardown_is_deliberately_not_flagged(self):
+        """⚠️ **缺席不報是刻意的**：`SKILL.md:118` 明文允許「驗證檔放三版內文即可」，
+        要求拆解會讓**文件寫的工作流**每次都紅，而每次都紅的閘門會退化成沒人看的雜訊。
+        缺席那件事人讀輸出就看得見；欄位空洞看不見。
+        """
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes("內文。非投資建議。\n"))
+
+    def test_english_teardown_rows_count(self):
+        text = ("Source teardown\n"
+                "- Verifiable facts: a number\n"
+                "- Opinion (attributed): a claim\n"
+                "- Source tier: third-tier\n"
+                "- Rejected framings: a frame\n"
+                "- Number bindings: none\n"
+                "\n## LinkedIn 版\nBody. Not investment advice.\n")
+        self.assertNotIn("TEARDOWN_INCOMPLETE", _codes(text))

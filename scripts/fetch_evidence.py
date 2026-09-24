@@ -24,6 +24,7 @@
     python3 fetch_evidence.py --verify data/evidence/<id>.json    # 用快照重驗雜湊與引文
     python3 fetch_evidence.py --check-intel items.json            # 週報 items 的證據覆蓋率
     python3 fetch_evidence.py --check-post draft.md               # 貼文/報告裡每個數字的綁定查核
+    python3 fetch_evidence.py --check-tier-drift                  # 已存紀錄的層級 vs 現行登錄表
 回傳碼：有任一 FATAL → 1；否則 0（WARN 不影響回傳碼）。
 """
 
@@ -53,12 +54,38 @@ DEFAULT_SNAPSHOT_DIR = os.path.join(_REPO_DIR, "data", "snapshots")
 # `validate_post.py` 定義，本檔只加「紀錄層」的查核。兩邊各寫一份正則的話，語法就會
 # 漂移成「守門說綁到了、查核說沒綁」，而那種不一致兩邊都印得出綠燈。
 try:
-    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
+    from validate_post import (
+    _ATTRIBUTION,
+    _mask_teardown,
+    has_any,
+    normalize_quant,
+    scan_bindings,
+    teardown_text,
+)
 except ImportError:  # 允許從別的工作目錄呼叫
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from validate_post import _ATTRIBUTION, _mask_teardown, has_any, normalize_quant, scan_bindings
+    from validate_post import (
+    _ATTRIBUTION,
+    _mask_teardown,
+    has_any,
+    normalize_quant,
+    scan_bindings,
+    teardown_text,
+)
 
-USER_AGENT = "finance-post-studio/1.0 (personal content research tool)"
+# 抓取身分。**帶聯絡信箱是 SEC 的硬性要求**——SEC EDGAR 的存取政策要求 User-Agent
+# 裡有可回聯的聯絡方式，不帶就回 403，而 403 與「這份文件不存在」在呼叫端長得一樣。
+# 這條線擋住過真實的取證：SK hynix 的美國公開發行說明書（第一層、風險因子原文）讀得到
+# 卻存不進 `data/evidence/`，於是那段引述一直只能靠人記得讀過。
+#
+# ⚠️ **改這個值會換掉 `context_key`**（見 DEFAULT_PROFILE）：同一個 URL 在新舊身分下
+# 取回的可能是不同版本的頁面，所以舊紀錄不會被追溯改寫，跨 key 的值也不可直接相比。
+# 這是刻意的——把新身分的結果寫進舊 key 才是真的問題。
+#
+# 信箱可用 `FPS_CONTACT_EMAIL` 覆寫（改用專案信箱時不必動程式碼）。
+# ⚠️ 預設值會進 git 歷史、對有 repo 權限的人都看得見。
+CONTACT_EMAIL = os.environ.get("FPS_CONTACT_EMAIL", "bohaoting@gmail.com")
+USER_AGENT = f"finance-post-studio/1.0 (personal content research tool; {CONTACT_EMAIL})"
 TIMEOUT_SECONDS = 25
 # 短於此長度的 HTML 幾乎都是錯誤頁或挑戰頁，不是內容頁。
 MIN_BODY_BYTES = 512
@@ -734,6 +761,114 @@ def cross_check_intel(items: list[dict], records: list[dict]) -> list[Finding]:
     return findings
 
 
+# --------------------------------------------------------------------------
+# 層級漂移（登錄表動了，而已存紀錄的層級凍結在抓取當下）
+# --------------------------------------------------------------------------
+
+TIER_ACK_FILE = os.path.join(_REPO_DIR, "data", "tier_drift_ack.json")
+
+# 理由欄不可以是這些字。「還沒想過」不是理由——一個沒人讀過的登記表比沒有更糟，
+# 因為它看起來像有人顧。
+_PLACEHOLDER_REASONS = ("", "-", "todo", "tbd", "n/a", "na", "待確認", "待補", "未定", "還沒想過")
+
+
+def load_tier_acks(path: str = TIER_ACK_FILE) -> dict[str, dict]:
+    """讀層級漂移的登記表；缺檔回空 dict（沒有登記表不是錯誤，但漂移仍然要登記）。"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh).get("acknowledged")
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _record_id(record: dict) -> str:
+    """紀錄代號＝檔名主幹＝content_sha256 前 16 碼（save_record 就是這樣命名的）。"""
+    return str(record.get("content_sha256", ""))[:16]
+
+
+def tier_drift(
+    records: list[dict],
+    registry: dict[str, int],
+    suffixes: dict[str, int] | None = None,
+    acks: dict[str, dict] | None = None,
+) -> list[Finding]:
+    """比對每筆已存紀錄的 source_tier 與**現行登錄表**推導出來的值。
+
+    ⚠️ 本函式**不追溯改寫任何紀錄**。層級凍結在抓取當下是刻意的 provenance：
+    那一刻這個網域確實還沒登錄。要抓的是另一件事——登錄表後來動了，而
+    「舊紀錄還帶著舊層級」沒有任何東西在提。
+
+    後果是實的：`compare_evidence._TIER_CONFIDENCE` 把 1/2/3 讀成 1.0/0.7/0.4，
+    同一篇來源會依撈到哪一筆紀錄給出不同信心，而**兩筆看起來都正常**。
+
+    每一筆漂移都要在 `data/tier_drift_ack.json` 登記過，且登記的兩個層級要對得上
+    現況——對不上代表以為登記過了而事實早就變了（同 generator_literals_check 的
+    FROZEN 行號會漂移）。處置（要不要沿用那筆舊紀錄）是人的判斷，本函式不代決。
+    """
+    suffixes = load_tier_suffixes() if suffixes is None else suffixes
+    acks = {} if acks is None else acks
+    findings: list[Finding] = []
+
+    drifted: dict[str, tuple[dict, int, int]] = {}
+    by_url: dict[str, set[int]] = {}
+    for record in records:
+        url = record.get("final_url") or record.get("url") or ""
+        stored = record.get("source_tier")
+        if not url or not isinstance(stored, int):
+            continue
+        # 層級推導與 build_record 看的是同一個面（final_url 優先），兩邊各取一個面
+        # 的話，「重算說漂了」會變成本函式自己造出來的假漂移。
+        current, _ = derive_tier(url, registry, suffixes)
+        by_url.setdefault(str(record.get("url") or url), set()).add(stored)
+        if stored != current:
+            drifted[_record_id(record)] = (record, stored, current)
+
+    for rid, (record, stored, current) in sorted(drifted.items()):
+        ack = acks.get(rid)
+        url = record.get("url", "")
+        if ack is None:
+            findings.append(
+                Finding("FATAL", "TIER_DRIFT_UNACKED",
+                        f"紀錄 {rid} 存的是第 {stored} 層，現行登錄表推導為第 {current} 層"
+                        f"（{url}）——請在 data/tier_drift_ack.json 登記這筆漂移與理由；"
+                        "舊紀錄不改寫，登記的是「有人知道這件事」")
+            )
+            continue
+        if ack.get("stored_tier") != stored or ack.get("current_tier") != current:
+            findings.append(
+                Finding("FATAL", "TIER_ACK_STALE",
+                        f"紀錄 {rid} 的登記寫 {ack.get('stored_tier')}→{ack.get('current_tier')}，"
+                        f"實際是 {stored}→{current}——登記表自己過期了")
+            )
+        reason = str(ack.get("reason", "")).strip().lower()
+        if reason in _PLACEHOLDER_REASONS:
+            findings.append(
+                Finding("FATAL", "TIER_ACK_NO_REASON",
+                        f"紀錄 {rid} 的登記沒有理由（{ack.get('reason', '')!r}）"
+                        "——「還沒想過」不是理由")
+            )
+
+    for rid in sorted(set(acks) - set(drifted)):
+        findings.append(
+            Finding("FATAL", "TIER_ACK_ORPHAN",
+                    f"登記表有 {rid}，但那筆紀錄現在沒有漂移（或已不存在）"
+                    "——登記留著會讓人以為還在顧著一件早就不成立的事")
+        )
+
+    for url, tiers in sorted(by_url.items()):
+        if len(tiers) > 1:
+            shown = "、".join(f"第 {t} 層" for t in sorted(tiers))
+            findings.append(
+                Finding("WARN", "SAME_URL_TIER_SPLIT",
+                        f"{url} 有多筆紀錄、層級不同（{shown}）——"
+                        "compare_evidence 的信心會依撈到哪一筆而不同")
+            )
+    return findings
+
+
 _SENTENCE_SPLIT = re.compile(r"[。！？\n]")
 # 中文倍量詞：帶這些字的數字與來源原文之間需要換算，而換算不由機器猜（見 normalize_quant）。
 _CJK_SCALE = ("萬", "万", "億", "亿", "兆")
@@ -792,6 +927,60 @@ def _sentences_of(text: str, raw: str) -> list[str]:
     return [seg for seg in _SENTENCE_SPLIT.split(_mask_teardown(text)) if raw in seg]
 
 
+# 拆解「來源層級」那一列宣稱的層級。第一層最強，所以宣稱第一層最需要背書。
+_TIER_CLAIMS = (
+    (1, ("第一層", "first-tier", "tier 1")),
+    (2, ("第二層", "second-tier", "tier 2")),
+)
+
+
+def _tier_claim_findings(text: str, records: list[dict]) -> list[Finding]:
+    """拆解宣稱「有第一層來源」時，要真的有一筆該層級、status=OK 的紀錄綁在這篇上。
+
+    **為什麼這一關在這支而不在 `validate_post`**：這支讀得到 `data/evidence/`，
+    那支是離線純文字守門。分工不變。
+
+    **為什麼要這一關**：`SKILL.md:158` 寫著「別靠拆解充數」，而那是一句叮嚀——實測
+    拆解寫「來源層級：我說是第一層就是第一層」，validate 與 check-post 都 exit 0。
+    宣稱層級是**免費的**，而層級正是這整套護欄唯一真正管用的那一關
+    （`cross_check_post` 的 docstring 自己寫著「層級那一關才是重點，存在性不是」）。
+    這一關把宣稱從免費變成要付一筆紀錄。
+
+    ⚠️ **嚴重度是 WARN 不是 FATAL，而且這是改過的**。第一版寫 FATAL，當場擋下今天
+    最誠實的那一份草稿——它的拆解寫「風險因子原文為第一層**但擷取工具遭拒、無留存快照**」，
+    也就是主動揭露沒有背書。**誠實揭露與心存僥倖在文字上分不開**（兩者都含「第一層」
+    且都沒有紀錄），用 FATAL 等於懲罰我們想要的那個行為。
+    ⚠️ 刻意**不**靠認「無留存快照」這類字眼來放行：那會變成「說對咒語就過」，
+    而措辭是自由文字——那正是這一輪一直在抓的那種繞過方式。分不開就交人判。
+
+    ⚠️ **只驗「說有而其實沒有」這一個方向**。反方向（有第一層紀錄而拆解謙虛地少報）
+    不驗——那要讀語意，而且少報不會讓讀者高估證據。
+    ⚠️ **也不驗「這一篇的每個數字都追到第一層」**，那是 NUM_UNBOUND 與逐筆綁定的事。
+    """
+    block = teardown_text(text)
+    if not block:
+        return []
+    scan = scan_bindings(text)
+    bound_ids = {b.record_id for b in scan.bindings}
+    tiers = {
+        int(r.get("source_tier") or 0)
+        for r in records
+        if str(r.get("content_sha256", ""))[:16] in bound_ids and r.get("status") == "OK"
+    }
+    out: list[Finding] = []
+    for tier, aliases in _TIER_CLAIMS:
+        if has_any(block, aliases) and not any(t and t <= tier for t in tiers):
+            names = "／".join(aliases)
+            out.append(
+                Finding("WARN", "TIER_CLAIM_UNBACKED",
+                        f"素材拆解提到{names}來源，但這篇沒有任何一筆該層級、status=OK "
+                        f"且已綁定的證據紀錄。兩種情況都長這樣，請人分："
+                        f"(a) 拆解已明講那一層抓不到、沒有快照——那是**正確**的寫法，本條略過；"
+                        f"(b) 宣稱了而其實沒有——那要補紀錄或把層級改掉")
+            )
+    return out
+
+
 def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") -> list[Finding]:
     """貼文／報告裡每個 `[evidence:<id>]` 綁定的**紀錄層**查核。
 
@@ -806,13 +995,13 @@ def cross_check_post(text: str, records: list[dict], *, evidence_dir: str = "") 
       - 仍然依賴有人跑它：貼文不進版控所以沒有 pre-commit，CI 也看不到。
     """
     scan = scan_bindings(text)
+    findings = _tier_claim_findings(text, records)
     by_id: dict[str, dict] = {}
     for record in records:
         rid = str(record.get("content_sha256", ""))[:16]
         if rid and (rid not in by_id or record.get("status") == "OK"):
             by_id[rid] = record
 
-    findings: list[Finding] = []
     for binding in scan.bindings:
         record = by_id.get(binding.record_id)
         if record is None:
@@ -992,6 +1181,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--snapshot-dir", default=DEFAULT_SNAPSHOT_DIR, help="原始快照目錄")
     parser.add_argument("--verify", metavar="RECORD", help="用快照重驗既有證據紀錄")
     parser.add_argument("--check-intel", metavar="ITEMS", help="檢查週報 items 的證據覆蓋率")
+    parser.add_argument("--check-tier-drift", action="store_true",
+                        help="檢查已存證據紀錄的層級與現行登錄表是否一致（離線；漂移須在 data/tier_drift_ack.json 登記）")
     parser.add_argument("--check-post", metavar="DRAFT",
                         help="檢查貼文／報告裡每個 [evidence:<id>] 綁定（紀錄在不在、status、數字是否真的在引文裡、層級夠不夠寫死）")
     args = parser.parse_args(argv)
@@ -1005,6 +1196,11 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(items, list):
             return _report([Finding("FATAL", "BAD_INPUT", "items 檔須為 JSON array")])
         return _report(cross_check_intel(items, _load_records(args.out)))
+
+    if args.check_tier_drift:
+        return _report(tier_drift(
+            _load_records(args.out), load_tier_registry(), acks=load_tier_acks()
+        ))
 
     if args.check_post:
         with open(args.check_post, encoding="utf-8") as fh:

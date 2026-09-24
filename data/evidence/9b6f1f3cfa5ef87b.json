@@ -1,0 +1,46 @@
+{
+  "source": "skhynix-424b4",
+  "retrieved_at": "2026-09-24T15:09:06+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0002120882/000119312526299963/d32785d424b4.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/2120882/000119312526299963/d32785d424b4.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "9b6f1f3cfa5ef87bd7070aecfbc297d54905c2c54ca5dff7bc4bc8487e520086",
+  "byte_len": 5850977,
+  "status": "OK",
+  "fields": {
+    "dram_share_1q26": "77.3%",
+    "cyclicality_risk": "recurring periods of oversupply",
+    "long_lead_time_risk": "long lead times coinciding with weakening demand"
+  },
+  "evidence": [
+    {
+      "field": "dram_share_1q26",
+      "quote": "Our DRAM products accounted for 77.3% of our total sales in the first quarter of 2026",
+      "scope": "text"
+    },
+    {
+      "field": "cyclicality_risk",
+      "quote": "The memory semiconductor industry is subject to cyclical fluctuations, including recurring periods of oversupply",
+      "scope": "text"
+    },
+    {
+      "field": "long_lead_time_risk",
+      "quote": "The long lead times for new facilities to become operational have in some cases resulted in significant increases in the industry",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "b85bfaccb01aba1d9094559c116ef235ebc70cc184f36bf4634aa55dea651d01",
+  "snapshot_path": "data/snapshots/9b6f1f3cfa5ef87bd7070aecfbc297d54905c2c54ca5dff7bc4bc8487e520086.raw"
+}

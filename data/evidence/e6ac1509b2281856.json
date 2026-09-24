@@ -1,0 +1,35 @@
+{
+  "source": "fomc-20260916",
+  "retrieved_at": "2026-09-22T14:57:06+00:00",
+  "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm",
+  "final_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 federalreserve.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "e6ac1509b228185683c2299b6ea1486d8dc8b206faf52885fbd6ebe84c72f5d8",
+  "byte_len": 82636,
+  "status": "OK",
+  "fields": {
+    "fed_funds_target_upper": "4",
+    "decision_date": "2026-09-16"
+  },
+  "evidence": [
+    {
+      "field": "fed_funds_target_upper",
+      "quote": "3-3/4 to 4 percent",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "c8021011e677c0cfe3653549f2156680b5d6baf4a886d133927ae79aa782e2ac",
+  "snapshot_path": "data/snapshots/e6ac1509b228185683c2299b6ea1486d8dc8b206faf52885fbd6ebe84c72f5d8.raw"
+}
