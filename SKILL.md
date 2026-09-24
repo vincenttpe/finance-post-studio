@@ -115,7 +115,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    # 或驗殘留：... normalize_punctuation.py --check /tmp/draft.txt
    ```
    > 全形標點是確定性轉換，LLM 手打不穩定；這一步把它收斂成程式規則，等同主專案「硬規則用 code 強制」的原則。
-6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
+6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））。**數字偵測中英文都認**：`$4.2 billion`／`59.5 percent`／`15 percentage points`／`1.2 million units` 與中文單位同等對待（裸數字仍刻意不算——年份、月份、則數會誤報）與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE——**中英文標題都認**（`素材拆解`／`Source teardown`、`自我檢查：`／`Self-check:`；英文拆解的綁定宣告列寫 `Number bindings:` 也解析得到）。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py --bundle /tmp/three_versions.txt
    ```

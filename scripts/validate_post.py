@@ -125,24 +125,85 @@ _PLATFORMS = ["LinkedIn", "Facebook", "Threads"]
 
 # 自我檢查行（輸出模板規定用 ✅，屬 meta 資訊非貼文內容）——整行豁免掃描，
 # 避免模板自身的 ✅ 被判 EMOJI FATAL。
-_SELF_CHECK_LINE = re.compile(r"^[ \t]*自我檢查[:：].*$", re.MULTILINE)
+# 自我檢查行（輸出模板規定用 ✅，屬 meta 非貼文內容）。**英文別名是必要的不是方便**：
+# 不認 `Self-check:` 的話，英文稿的 ✅ 會變成 EMOJI **FATAL**——被自己的模板擋下來，
+# 而擋下來的理由與「這篇真的放了 emoji」長得一模一樣。
+_SELF_CHECK_LINE = re.compile(
+    r"^[ \t]*(?:自我檢查|自我檢查表|Self[-\s]?check|Self[-\s]?checklist)[:：].*$",
+    re.MULTILINE | re.IGNORECASE,
+)
 # 條列主體（tone-of-voice 絕對禁區 #2）。「---」分隔線與 markdown 標題不會誤中。
 _BULLET_LINE = re.compile(r"^[ \t]*(?:[-*•][ \t]+|\d+[.)][ \t]+)\S", re.MULTILINE)
 # 素材拆解區塊標題（SKILL 規定動筆前附的可審計中間產物；屬 meta 非貼文主體）。
 # 標題行後的連續條列行整段遮蔽（見 _mask_teardown）。
-_TEARDOWN_HEADER = "素材拆解"
+#
+# **英文別名是必要的**：本 skill 會出英文版，而只認中文標題會讓英文稿的拆解整段
+# 變成貼文主體——實測 5 條 BULLET WARN、「不採用的情緒敘事」那行複述喊單字眼
+# 誤報 HYPE（英文喊單偵測上線後才出現的迴歸），且綁定宣告列被當成本文解析，
+# 同一個數字同時被報成「已綁」與「未綁」。
+#
+# ⚠️ **擴大別名等於擴大豁免範圍**，而這個區塊正是驗證器刻意不看的那一塊。
+# 遮蔽因此多一個條件：區塊要**至少命中一個拆解標籤**，否則不豁免。
+#
+# ⚠️ **講清楚這個條件擋得到什麼**：它擋的是「標題字串偶然撞到」，**擋不到刻意繞過**
+# ——會加一行標題讓自己免檢的人，也會順手加一個標籤詞。門檻一度設成 2，理由寫的是
+# 防繞過，那是**講過頭了**：它擋不到繞過，只會讓精簡的真拆解漏掉遮蔽（當場擋到三條
+# 既有測試，那些 fixture 只有一列標籤）。真正的答案是**要求並檢查拆解本身**
+# （存在性、欄位齊全、宣稱的層級要有紀錄背書），那是另一件事，不是靠收緊豁免條件。
+_TEARDOWN_HEADERS = ("素材拆解", "素材拆解區", "source teardown", "material teardown")
+# 拆解該有的欄位標籤（SKILL.md 步驟 0 規定的那幾列）。中英各一組，比對時小寫化。
+_TEARDOWN_LABELS = (
+    "事實候選", "觀點區", "來源層級", "不採用", "數字綁定", "語言備註",
+    "verifiable facts", "fact candidates", "opinion", "source tier", "source tiers",
+    "rejected", "number binding", "number bindings", "language note",
+)
+_TEARDOWN_LABEL_MIN = 1
 # 導讀/週報/法說的選讀節標記——出現任一即表示這是「每則須標來源層級」的長文體。
-_CURATION_MARKERS = ("本期選讀", "本週三大訊號", "重點數字")
+# 英文別名同理：只認中文會讓英文導讀**永遠不報** NO_TIER（實測：零層級標註全綠）。
+_CURATION_MARKERS = (
+    "本期選讀", "本週三大訊號", "重點數字",
+    "in this issue", "this week's three signals", "key numbers", "selected reading",
+)
 # 來源層級標註 token（source-critique.md 三層分級；產品差異化的核心紀律）。
-_TIER_TOKENS = ("第一層", "第二層", "第三層")
+# 英文寫法與 `_ATTRIBUTION` 裡那幾個一致，兩邊刻意用同一組字面。
+_TIER_TOKENS = (
+    "第一層", "第二層", "第三層",
+    "first-tier", "second-tier", "third-tier", "tier 1", "tier 2", "tier 3",
+)
 # hashtag：# 後接文字、前面不是 # 或文字（排除 markdown 標題與 C# 類詞）。
 # 具體數字（SKILL.md 步驟 2「數字來源門檻」與導讀步驟 1「數字 MUST 追到第一層」）。
 # 刻意**只**認「數值 + 金融單位」，不認裸數字——裸數字在貼文裡多半是年份、月份、
 # 股票代號、序數，全部收進來會讓這條檢查變成雜訊產生器。漏抓（FN）在此優於誤報（FP）：
 # 這是 advisory，訊號被稀釋就等於沒有。
+# ⚠️ **英文單位是必要的不是加分**：只認中文單位與 `%` 符號時，英文最自然的寫法
+# 全部隱形——實測 `$4.2 billion`／`59.5 percent`／`15 percentage points`／
+# `1.2 million units` 一律全綠，只有帶 `%` 符號的兩句被抓到。中文那個洞要刻意寫成
+# 漢字數字才會踩到，這個洞是**默認寫法就踩**，所以更急。
+#
+# 兩種形狀分開處理，因為英文的量詞在數字**後面**、貨幣符號在**前面**：
+#   1. 數值 ＋ 單位（中英同形）：`59.5%`、`4.2 billion`、`15 percentage points`
+#   2. 貨幣符號 ＋ 數值（英文特有）：`$420`、`$4.2bn`、`US$0.042`
+# 第 2 種**沒有單位也算**，因為 `$420` 本身就是一個具體金額；而裸數字 `420` 仍然不算
+# （年份、月份、則數會誤報，這是原本刻意的取捨，不改）。
+# 單位分兩組，因為**詞界只能加在字母單位上**：`%` 後面常接句點或中文，兩邊都不是
+# 文字，強制 `\b` 會讓原本抓得到的 `59.5%.` 變成抓不到；而字母單位少了 `\b` 會咬進
+# 別的字。（第一版寫成 `\b?` 直接 `re.error: nothing to repeat`——零寬斷言不能加量詞。）
+_QUANT_SYMBOL_UNITS = r"%|％|個百分點|倍|元|美元|美金|日圓|人民幣|點|億|兆|萬"
+_QUANT_WORD_UNITS = (
+    r"percentage\s+points?|percent|pct"
+    r"|basis\s+points?|bps"
+    r"|trillion|billion|million|thousand|tn|bn|mn"
+)
+# 貨幣符號 ＋ 數值：**沒有量詞也算**，因為 `$420` 本身就是一個具體金額。
+_QUANT_CURRENCY = r"US\$|NT\$|HK\$|RMB|USD|EUR|JPY|[$€£¥]"
+_QUANT_SCALE = r"trillion|billion|million|thousand|tn|bn|mn"
 _QUANT = re.compile(
-    r"(?<![\w.])\d+(?:[.,]\d+)*\s*"
-    r"(?:%|％|個百分點|倍|元|美元|美金|日圓|人民幣|點|億|兆|萬|bps|BPS)"
+    r"(?:"
+    r"(?<![\w.])\d+(?:[.,]\d+)*\s*(?:" + _QUANT_SYMBOL_UNITS + r")"
+    r"|(?<![\w.])\d+(?:[.,]\d+)*\s*(?:" + _QUANT_WORD_UNITS + r")\b"
+    r"|(?:" + _QUANT_CURRENCY + r")\s*\d+(?:[.,]\d+)*(?:\s*(?:" + _QUANT_SCALE + r")\b)?"
+    r")",
+    re.IGNORECASE,
 )
 # 來源可溯的訊號。任一出現即抑制 NUM_NO_SOURCE——本檢查驗的是「有沒有交代出處」
 # 這個**必要條件**，不驗出處是否為真（後者需外部查證，無法碼化）。
@@ -169,7 +230,13 @@ _QUANT_SAMPLE_LIMIT = 3  # 訊息裡最多列幾個數字，避免長文洗版
 # 不同對象」（`docs/SKILL_ASSESSMENT_2026-09.md` 建議案 #1 點名的風險）。
 _MARKER = re.compile(r"\[evidence:([0-9a-f]{16})(?:#([A-Za-z0-9_.\-]+))?\]")
 # 「素材拆解」裡宣告綁定的那一列（正文不寫 id 時的落點；報告體則行內回指）。
-_BIND_LABEL = re.compile(r"^[ \t]*[-*•][ \t]+數字綁定[:：]")
+# 英文別名同理：只認「數字綁定」時，英文拆解寫 `Number bindings:` 那一列**解析不到**，
+# 於是正文的數字找不到宣告、被報成未綁——而那個數字明明綁好了。實測就是這樣，而
+# 「叫人去綁一個已經綁好的數字」這種訊息會直接讓人不再相信這個碼。
+_BIND_LABEL = re.compile(
+    r"^[ \t]*[-*•][ \t]+(?:數字綁定|Number\s+bindings?|Numeric\s+bindings?)[:：]",
+    re.IGNORECASE,
+)
 _BIND_SPLIT = re.compile(r"[；;]")
 # 數字寫法正規化：全形數字與全形百分號轉半形（千分位與空白另外去掉）。
 _QUANT_FULLWIDTH = str.maketrans("０１２３４５６７８９％", "0123456789%")
@@ -204,6 +271,11 @@ def _mask_self_check(text: str) -> str:
     return _SELF_CHECK_LINE.sub(lambda m: " " * len(m.group()), text)
 
 
+def _teardown_header_set() -> frozenset[str]:
+    """拆解標題的比對集合（小寫化）。函式而非常數，讓測試改別名時不必重載模組。"""
+    return frozenset(h.casefold() for h in _TEARDOWN_HEADERS)
+
+
 def _teardown_lines(lines: list[str]) -> set[int]:
     """「素材拆解」標題後連續條列行的行號集合（遮蔽與綁定解析共用同一份界定）。
 
@@ -213,11 +285,17 @@ def _teardown_lines(lines: list[str]) -> set[int]:
     marked: set[int] = set()
     i, n = 0, len(lines)
     while i < n:
-        if lines[i].strip() == _TEARDOWN_HEADER:
+        if lines[i].strip().casefold() in _teardown_header_set():
             j = i + 1
+            block = []
             while j < n and _BULLET_LINE.match(lines[j]):
-                marked.add(j)
+                block.append(j)
                 j += 1
+            # 至少命中一個拆解標籤才豁免。這一項擋的是標題偶然撞到，
+            # **不是刻意繞過**（見上方註解）——不要把它讀成豁免有在被把關。
+            body = "\n".join(lines[k] for k in block).casefold()
+            if sum(1 for label in _TEARDOWN_LABELS if label.casefold() in body) >= _TEARDOWN_LABEL_MIN:
+                marked.update(block)
             i = j
             continue
         i += 1
@@ -365,13 +443,36 @@ def _ctx(text: str, idx: int, width: int = 8) -> str:
     return text[max(0, idx - width): idx + width + 1].replace("\n", "⏎")
 
 
+# 拉丁字母開頭與結尾的 needle 要走詞界（見 has_any 的 docstring）。
+_LATIN_NEEDLE = re.compile(r"^[A-Za-z0-9].*[A-Za-z0-9]$|^[A-Za-z0-9]$")
+
+
 def has_any(text: str, needles: tuple[str, ...] | list[str]) -> bool:
-    """任一 needle 出現即為真。**比對前一律小寫化**——英文變體在句首會大寫，
-    而 "Not investment advice." 與 "not investment advice" 是同一件事。
-    `fetch_evidence.cross_check_post` 共用這一支，兩邊各寫一次就會漂移。
+    """任一 needle 出現即為真。中日韓字走子字串，**拉丁字母走詞界**。
+
+    小寫化比對是必要的（英文變體在句首會大寫，"Not investment advice." 與小寫是同一件
+    事），⚠️ **但單靠小寫化會把短的拉丁 needle 變成通配符**。實測的後果：`_ATTRIBUTION`
+    裡的 `IR`（投資人關係）咬進 `first`／`third`／`their`／`requires`／`direction`／
+    `environment`／`airline`／`chair`——於是**英文文本只要出現 `their` 或 `first`，
+    `NUM_NO_SOURCE` 就整條失效**，而那些字在英文財經寫作裡避不開。
+
+    ⚠️ 這是一個**由改善引入的迴歸**：加小寫化之前 `IR` 只咬得到字面大寫的 `IR`，
+    加了之後才變成通配符。原本無害的 needle 在比對方式改變之後才變得有害，
+    而兩者在清單上長得一模一樣。
+
+    中日韓不能走詞界（沒有詞界可言，`\b` 在 CJK 之間不成立），所以按 needle 的字元
+    種類分流，不是一視同仁。`fetch_evidence.cross_check_post` 共用這一支，
+    兩邊各寫一次就會漂移。
     """
     lowered = text.lower()
-    return any(needle.lower() in lowered for needle in needles)
+    for needle in needles:
+        low = needle.lower()
+        if _LATIN_NEEDLE.match(needle):
+            if re.search(r"\b" + re.escape(low) + r"\b", lowered):
+                return True
+        elif low in lowered:
+            return True
+    return False
 
 
 def _sample(values: tuple[str, ...] | list[str]) -> str:
@@ -430,7 +531,10 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     # WARN: 導讀/週報/法說每則選讀 MUST 標來源層級（source-critique 三層分級是產品核心紀律）。
     # 選讀節標記出現卻全文無任何「第一/二/三層」即提示；素材拆解區塊已遮蔽，故驗證的是
     # 本文而非 meta 拆解，避免拆解裡的「來源層級：第X層」讓檢查形同虛設。啟發式、僅 advisory。
-    if any(m in text for m in _CURATION_MARKERS) and not any(t in text for t in _TIER_TOKENS):
+    # **一律走 `has_any`（小寫化比對）不用裸 `in`**：中文標記沒有大小寫問題，英文有
+    # ——`In this issue` 句首大寫，對 `"in this issue" in text` 是 False，於是英文導讀
+    # 永遠不報 NO_TIER。**加了別名而沒改比對方式，看起來跟補好了一模一樣。**
+    if has_any(text, _CURATION_MARKERS) and not has_any(text, _TIER_TOKENS):
         findings.append(
             Finding("WARN", "NO_TIER", "偵測到導讀/週報選讀節，但全文未見來源層級標註（第一/二/三層）")
         )
