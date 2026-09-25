@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
+    _contains_number,
+    _evidence_haystack,
     _load_records,
     load_tier_acks,
     tier_drift,
@@ -963,3 +965,47 @@ class TierDriftTests(unittest.TestCase):
         findings = tier_drift(_load_records(evidence_dir), load_tier_registry(), acks=load_tier_acks())
         fatal = [f"{f.code}: {f.message}" for f in findings if f.severity == "FATAL"]
         self.assertEqual(fatal, [], "\n".join(fatal))
+
+
+class NumberInEvidenceTests(unittest.TestCase):
+    """數字比對的兩個洞——都只在英文路徑或「引文與欄位值重複」時出現。
+
+    兩者的後果都是 FATAL（「數字不在引文裡」），也就是**綁對了卻被判成綁錯**，
+    而訊息會叫作者去改綁定或改成定性描述。錯的方向比漏報更貴。
+    """
+
+    def test_currency_prefixed_value_matches(self):
+        """`$23 billion` 是英文的常態寫法；取數字用 match 會在 `$` 就回 None。"""
+        hay = _evidence_haystack({
+            "evidence": [{"field": "ocf", "quote": "operating cash flow of $23 billion, up 184%"}],
+        }, "ocf")
+        self.assertTrue(_contains_number(hay, "$23billion"))
+
+    def test_currency_prefix_does_not_defeat_the_digit_boundary(self):
+        """對照組：修掉前綴不可以順手把「40 不得命中 1940」那道護欄也弄鬆。"""
+        hay = _evidence_haystack({
+            "evidence": [{"field": "ocf", "quote": "operating cash flow of $231 billion"}],
+        }, "ocf")
+        self.assertFalse(_contains_number(hay, "$23billion"))
+
+    def test_quote_and_field_value_are_not_run_together(self):
+        """引文與欄位值含同一個數字時，串接後會變 `1990919909`。
+
+        兩個 19909 於是一個前接數字、一個後接數字，前後不接數字那道護欄把
+        **確實存在**的數字判成不存在——而那正是綁定該成立的情形。
+        """
+        hay = _evidence_haystack({
+            "evidence": [{
+                "field": "atm",
+                "quote": "at-the-market program, net of issuance costs 19,909",
+                "value": "19,909",
+            }],
+        }, "atm")
+        self.assertTrue(_contains_number(hay, "19909million"))
+
+    def test_boundary_still_rejects_a_longer_number(self):
+        """對照組：分隔符不可以把護欄整個讓開。"""
+        hay = _evidence_haystack({
+            "evidence": [{"field": "x", "quote": "proceeds of 199099"}],
+        }, "x")
+        self.assertFalse(_contains_number(hay, "19909"))

@@ -208,11 +208,35 @@ _TIER_TOKENS = (
 # 文字，強制 `\b` 會讓原本抓得到的 `59.5%.` 變成抓不到；而字母單位少了 `\b` 會咬進
 # 別的字。（第一版寫成 `\b?` 直接 `re.error: nothing to repeat`——零寬斷言不能加量詞。）
 _QUANT_SYMBOL_UNITS = r"%|％|個百分點|倍|元|美元|美金|日圓|人民幣|點|億|兆|萬"
+# 電力與能源單位（2026-09-25 加）。**為什麼是量詞而不是裸數字**：資料中心的交付量以
+# 「850MW」這種形狀寫，而在此之前它不被當成數量，於是那個數字既不進 `NUM_NO_SOURCE`
+# 也綁不上證據紀錄——`scan_bindings` 對它視而不見，**而標記照樣印在稿子上**，
+# 看起來像已查核（實案：09-25 那篇貼文的 `[evidence:…#dc_capacity_added]`）。
+#
+# **收哪些是量出來的**（樣本：repo 全庫 31 個 md／json／jsonl／txt，含 references/ 與
+# data/）：`MW` 10 次命中全部是真的電力容量、零誤報；`MWh`／`GWh`／`kWh`／`TWh`／
+# `GW`／`kW` 各 0 次——⚠️ **0 次是沒有證據，不是沒有風險**，收它們靠的是同族結構
+# 相同（數字＋大寫字母縮寫，`\b` 擋得住咬進別的字），不是量測背書。
+# **`W` 不收**：單字母加上 IGNORECASE 會把 `5 w` 之類的東西都算進來。
 _QUANT_WORD_UNITS = (
     r"percentage\s+points?|percent|pct"
     r"|basis\s+points?|bps"
     r"|trillion|billion|million|thousand|tn|bn|mn"
+    # 長形寫在前面純粹是讀起來清楚。⚠️ **順序不影響結果**——交替會回溯：`850MWh` 上
+    # `MW` 先命中後 `\b` 卡在 `h` 上失敗，正則會退回去試 `MWh` 並成功。第一版的註解
+    # 宣稱順序是必要的，而把長形排到後面的突變測試**沒有轉紅**，那句話因此是錯的。
+    r"|MWh|GWh|kWh|TWh|MW|GW|kW"
 )
+
+# **量到（或推得）會誤報所以不收的單位**，理由逐條記下——同 `_EN_REJECTED` 的理由。
+_QUANT_UNIT_REJECTED = {
+    "TW": (
+        "台股代號的寫法會撞上：`2330 TW`（Reuters／Yahoo 式）會被讀成 2330 兆瓦。"
+        "⚠️ 本庫目前 0 次命中，但這是一個台灣供應鏈 skill，那個寫法是可預見的，"
+        "而**誤報的樣子與真的電力數字一模一樣**。`TWh` 不在此列——`2330 TWh` 不是代號寫法。"
+    ),
+    "W": "單字母＋IGNORECASE，`5 w` 這類都會算進來；真要收得先量瓦特級數字在本庫的寫法",
+}
 # 貨幣符號 ＋ 數值：**沒有量詞也算**，因為 `$420` 本身就是一個具體金額。
 _QUANT_CURRENCY = r"US\$|NT\$|HK\$|RMB|USD|EUR|JPY|[$€£¥]"
 _QUANT_SCALE = r"trillion|billion|million|thousand|tn|bn|mn"

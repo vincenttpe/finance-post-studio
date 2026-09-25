@@ -902,12 +902,24 @@ def _evidence_haystack(record: dict, field: str = "") -> str:
             parts.extend(str(value.get(key, "")) for key in ("value_raw", "value_normalized", "evidence"))
         else:
             parts.append(str(value))
-    return normalize_quant(" ".join(parts))
+    # ⚠️ 分隔符要挑 `normalize_quant` 不會吃掉的：它會去掉空白，於是用空白串接時
+    # 「引文的 19,909」與「欄位值的 19,909」會併成 `1990919909`，而
+    # `_contains_number` 的前後不接數字那道護欄就把**確實存在**的 19909 判成不存在。
+    # 這個誤判只在「引文與欄位值都含同一個數字」時出現——而那正是綁定該成立的情形。
+    return normalize_quant(" | ".join(parts))
 
 
 def _contains_number(haystack: str, value: str) -> bool:
-    """數字是否出現在紀錄裡，且前後不接其他數字（`40` 不可以命中 `1940`）。"""
-    head = re.match(r"[0-9.]+", value)
+    """數字是否出現在紀錄裡，且前後不接其他數字（`40` 不可以命中 `1940`）。
+
+    ⚠️ 取數字用 `search` 不用 `match`：**幣別符號寫在數字前面是英文的常態**
+    （`$23 billion`、`US$5 billion`、`NT$16,800`），而 `match` 錨在字串開頭，
+    遇到 `$` 直接回 None、整個綁定被判成「數字不在引文裡」。後果不是少一行提醒——
+    那是 FATAL，於是**英文貼文只要把錢寫成 `$23 billion` 就永遠綁不上證據**，
+    而寫成 `23 billion` 就過。中文路徑碰不到這個洞（`230 億美元` 以數字開頭），
+    所以它可以長期存在而沒有人看見（同 `9f8c430` 那批英文路徑的洞）。
+    """
+    head = re.search(r"[0-9.]+", value)
     if not head:
         return False
     digits = head.group().rstrip(".")

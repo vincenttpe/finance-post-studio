@@ -12,7 +12,16 @@ from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-from validate_post import _REMEDIES, analyze, has_any, main, normalize_quant, scan_bindings  # noqa: E402
+from validate_post import (  # noqa: E402
+    _QUANT,
+    _QUANT_UNIT_REJECTED,
+    _REMEDIES,
+    analyze,
+    has_any,
+    main,
+    normalize_quant,
+    scan_bindings,
+)
 
 
 def _codes(text, **kw):
@@ -1003,3 +1012,53 @@ class TeardownShapeTests(unittest.TestCase):
                 "- Number bindings: none\n"
                 "\n## LinkedIn 版\nBody. Not investment advice.\n")
         self.assertNotIn("TEARDOWN_INCOMPLETE", _codes(text))
+
+
+class PowerUnitQuantityTests(unittest.TestCase):
+    """電力與能源單位（2026-09-25 加）。
+
+    **為什麼要它**：資料中心的交付量寫成 `850MW`，而在此之前 `_QUANT` 不認這個形狀，
+    於是那個數字既不進 `NUM_NO_SOURCE` 也綁不上證據——`scan_bindings` 對它視而不見，
+    **而 `[evidence:…]` 標記照樣印在稿子上，看起來像已查核**。實案：09-25 那篇貼文。
+    """
+
+    def test_megawatt_without_space_is_a_quantity(self):
+        self.assertEqual([m.group() for m in _QUANT.finditer("單季交付 850MW 容量")], ["850MW"])
+
+    def test_energy_forms_are_matched_whole(self):
+        """`MWh` 要整串命中，不可以只吃到 `MW` 而把 `h` 丟在外面。
+
+        ⚠️ 這條**驗不出交替的順序**：把長形排到短形後面，本條照樣通過（突變實測
+        NOT KILLED）——因為交替會回溯。它釘住的是「整串命中」這個結果本身。
+        """
+        self.assertEqual([m.group() for m in _QUANT.finditer("120 MWh")], ["120 MWh"])
+        self.assertEqual([m.group() for m in _QUANT.finditer("850MWh")], ["850MWh"])
+
+    def test_gigawatt_and_kilowatt(self):
+        self.assertEqual([m.group() for m in _QUANT.finditer("5 GW 與 1.5 kWh")], ["5 GW", "1.5 kWh"])
+
+    def test_taiwan_ticker_is_not_a_power_figure(self):
+        """`TW` 退掉的理由：`2330 TW` 是台股代號寫法，不是 2330 兆瓦。
+
+        ⚠️ 這條是**對照組**——它保護的是一個本庫目前 0 次命中的形狀，所以沒有量測
+        背書，只有結構上的可預見性。收 `TW` 的人會讓這條轉紅。
+        """
+        self.assertIsNone(_QUANT.search("2330 TW"))
+
+    def test_bare_watt_is_not_a_quantity(self):
+        """單字母＋IGNORECASE 會把 `5 w` 都算進來。"""
+        self.assertIsNone(_QUANT.search("5 w"))
+
+    def test_megawatt_binds_to_an_evidence_record(self):
+        """端到端：認得是數量之後，`[evidence:<id>#欄位]` 才解析得到它。"""
+        text = "單季交付 850MW 容量 [evidence:" + "a" * 16 + "#dc_capacity_added]。\n"
+        got = {(b.value, b.field) for b in scan_bindings(text).bindings}
+        self.assertIn(("850MW", "dc_capacity_added"), got)
+
+    def test_rejected_units_are_recorded_with_reasons(self):
+        """退掉的單位要留理由，而且不可以又出現在啟用的樣式裡。"""
+        self.assertTrue(_QUANT_UNIT_REJECTED)
+        for unit, reason in _QUANT_UNIT_REJECTED.items():
+            with self.subTest(unit=unit):
+                self.assertTrue(reason.strip(), f"{unit} 沒有寫理由")
+                self.assertIsNone(_QUANT.search(f"2330 {unit}"))
