@@ -485,33 +485,43 @@ def scan_bindings(text: str) -> BindingScan:
     return BindingScan(tuple(bindings.values()), tuple(unbound))
 
 
-def _platform_sections(text: str) -> dict[str, str]:
-    """依「## <平台>」標題切出各平台內文區段（至下一個 ## 標題或 --- 為止）。
+def heading_sections(text: str) -> list[tuple[str, str]]:
+    """依「## 」標題切出所有區段，回 (標題原文, 內文) 依出現順序。
 
-    起訖偵測同錨「## 」——內文的 hashtag 行（#Threads）或其他層級標題
-    不會被誤認為區段起點；同平台重複標題以先出現者為準。
+    起訖偵測錨在「## 」——內文的 hashtag 行（#Threads）或其他層級標題不會被誤認為
+    區段起點；區段止於下一個 ## 標題或單獨一行的 `---`。
+
+    **刻意回 list 而不是 dict，也刻意不去重**：`_platform_sections` 需要「同平台以先
+    出現者為準」，而 `publish_copy` 需要**每一個**標題各自成立（`## LinkedIn 版（中文）`
+    與 `## LinkedIn 版（英文）` 兩者都含 "LinkedIn"，在平台視角下是重複、在發佈視角下
+    是兩則不同的貼文）。去重的判準因此留給呼叫方，這裡只負責切。
     """
     lines = text.splitlines()
-    heads: list[tuple[int, str]] = []
+    out: list[tuple[str, str]] = []
     for i, ln in enumerate(lines):
-        stripped = ln.strip()
-        if not stripped.startswith("## "):
-            continue
-        for plat in _PLATFORMS:
-            if plat in stripped:
-                heads.append((i, plat))
-                break
-    sections: dict[str, str] = {}
-    for start, plat in heads:
-        if plat in sections:
+        if not ln.strip().startswith("## "):
             continue
         end = len(lines)
-        for j in range(start + 1, len(lines)):
+        for j in range(i + 1, len(lines)):
             stripped = lines[j].strip()
             if stripped.startswith("## ") or stripped == "---":
                 end = j
                 break
-        sections[plat] = "\n".join(lines[start + 1: end])
+        out.append((ln.strip(), "\n".join(lines[i + 1: end])))
+    return out
+
+
+def _platform_sections(text: str) -> dict[str, str]:
+    """依「## <平台>」標題切出各平台內文區段；同平台重複標題以先出現者為準。
+
+    切割本身由 `heading_sections` 負責（唯一實作），這裡只做平台比對與去重。
+    """
+    sections: dict[str, str] = {}
+    for head, body in heading_sections(text):
+        for plat in _PLATFORMS:
+            if plat in head:
+                sections.setdefault(plat, body)
+                break
     return sections
 
 

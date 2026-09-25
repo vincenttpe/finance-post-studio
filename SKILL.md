@@ -125,6 +125,21 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    層級夠不夠寫死，全部在這一支：
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py --check-post /tmp/three_versions.txt
+
+   **要貼出去的那一份用 `publish_copy.py` 產，不要手剝**（MUST）：正本帶著行內的
+   `[evidence:<id>#欄位]` 與素材拆解／自我檢查，三者都不能貼上公開平台。
+
+   ```bash
+   python3 ~/.claude/skills/finance-post-studio/scripts/publish_copy.py <正本.md> --list
+   python3 ~/.claude/skills/finance-post-studio/scripts/publish_copy.py <正本.md> --section 中文
+   ```
+
+   它先驗正本（`cross_check_post` 有 FATAL 就拒絕產出——**可貼上的副本只能從驗過的正本
+   產生**）、再驗剝完的那一份（`analyze` 有 FATAL 就拒絕），中間**除了移除標記之外一個字
+   都不動**：不 reflow、不折行、不換標點。⚠️ **預設只印到 stdout**，`--out` 才寫檔，而且
+   產出的檔案不要進版控——衍生檔與正本分家之後兩者看起來一樣。⚠️ 第 1 關只看得到
+   `_QUANT` 認得的數字寫法（`N 百萬美元` 認不出來，見
+   `docs/QUALITY_GATES_AUDIT.md` §0.11）。
    ```
    FATAL（`NO_EVIDENCE` 紀錄不存在／`EVIDENCE_NOT_OK` 擷取失敗／`FIELD_NOT_IN_EVIDENCE` 綁到紀錄沒有的
    欄位／`VALUE_NOT_IN_EVIDENCE` 數字不在該欄位的引文裡／`TIER_NOT_FIRST` 第二三層卻寫成本文事實）必修。另有 WARN `TIER_CLAIM_UNBACKED`：**拆解提到第一／二層而這篇沒有該層級、已綁定的紀錄**——⚠️ 這條是 WARN 不是 FATAL，因為「已明講那一層抓不到、沒有快照」是**正確**的寫法，與心存僥倖在文字上分不開，所以交人分。
