@@ -1,0 +1,70 @@
+{
+  "source": "micron-10q-q3fy26",
+  "retrieved_at": "2026-09-25T08:43:25+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0000723125/000072312526000015/mu-20260528.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000015/mu-20260528.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "00e02553da2757bd5c26cdd4f5ab843c6e7b1e395f3c2ee5f80e7c1bacfb568c",
+  "byte_len": 1531822,
+  "status": "OK",
+  "fields": {
+    "dram_rev_q3fy26": "31,328",
+    "dram_rev_q3fy25": "7,071",
+    "rpo_may2026": "5",
+    "contract_liabilities": "422",
+    "rpo_aug2025": "not material",
+    "take_or_pay": "binding commitments for specific volumes",
+    "price_band": "ceiling approximates 2Q26 market price, floor through the term"
+  },
+  "evidence": [
+    {
+      "field": "dram_rev_q3fy26",
+      "quote": "DRAM $ 31,328 &#160; $ 7,071 &#160; $ 60,908 &#160; $ 19,594 &#160;",
+      "scope": "text"
+    },
+    {
+      "field": "dram_rev_q3fy25",
+      "quote": "DRAM $ 31,328 &#160; $ 7,071 &#160; $ 60,908 &#160; $ 19,594 &#160;",
+      "scope": "text"
+    },
+    {
+      "field": "rpo_may2026",
+      "quote": "As of May&#160;28, 2026, the transaction price allocated to our remaining performance obligations was approximately $ 5 &#160;billion, of which $ 422 &#160;million has been recognized as contract liabilities.",
+      "scope": "text"
+    },
+    {
+      "field": "contract_liabilities",
+      "quote": "As of May&#160;28, 2026, the transaction price allocated to our remaining performance obligations was approximately $ 5 &#160;billion, of which $ 422 &#160;million has been recognized as contract liabilities.",
+      "scope": "text"
+    },
+    {
+      "field": "rpo_aug2025",
+      "quote": "As of August&#160;28, 2025, our remaining performance obligations were not material.",
+      "scope": "text"
+    },
+    {
+      "field": "take_or_pay",
+      "quote": "Strategic customer agreements are structured as take-or-pay agreements, with binding commitments for specific volumes over the multi-year contract terms.",
+      "scope": "text"
+    },
+    {
+      "field": "price_band",
+      "quote": "The largest agreements generally have a ceiling price for existing products that approximates the market price in the second calendar quarter of 2026, and a floor price through the term of the agreement.",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "17044d4a0689904f56669da2ff6a46ee78ea3df5f961b9a999bc595bb76c700c",
+  "snapshot_path": "data/snapshots/00e02553da2757bd5c26cdd4f5ab843c6e7b1e395f3c2ee5f80e7c1bacfb568c.raw"
+}
