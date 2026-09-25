@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fetch_evidence import (  # noqa: E402
     DEFAULT_TIER,
+    MIN_TEXT_CHARS,
+    _CHALLENGE_REJECTED,
     _contains_number,
     _evidence_haystack,
     _load_records,
@@ -1009,3 +1011,98 @@ class NumberInEvidenceTests(unittest.TestCase):
             "evidence": [{"field": "x", "quote": "proceeds of 199099"}],
         }, "x")
         self.assertFalse(_contains_number(hay, "19909"))
+
+
+class ChineseChallengePageTests(unittest.TestCase):
+    """中文驗證牆此前會被判成 `status: OK`。
+
+    實案是一個微信公眾號連結：18,165 bytes 的 HTML、抽出來**只有 72 個字**
+    （`環境異常 當前環境異常，完成驗證後即可繼續訪問。 去驗證`）。`TOO_SHORT` 擋不住
+    （遠超 512 bytes）、`looks_like_js_shell` 也擋不住（需要 ≥50KB）。
+    ⚠️ **後果不是少一行提醒**：`cross_check_intel` 只驗 `status == "OK"`，於是
+    「這個網址有證據紀錄」對一個我們從來沒讀到的頁面成立。
+    """
+
+    def _page(self, text: str) -> bytes:
+        # 湊到 512 bytes 以上，否則會先被 TOO_SHORT 擋掉而驗不到這一條
+        return ("<html><body><div>" + text + "</div>" + "<span></span>" * 60
+                + "</body></html>").encode("utf-8")
+
+    def test_the_real_wechat_wall_is_a_challenge_page(self):
+        body = self._page("環境異常 當前環境異常，完成驗證後即可繼續訪問。 去驗證")
+        self.assertGreater(len(body), 512)
+        self.assertEqual(
+            classify_failure(200, "https://mp.weixin.qq.com/s/x", body, "text/html"),
+            "CHALLENGE_PAGE",
+        )
+
+    def test_simplified_and_traditional_are_both_caught(self):
+        for text in ("环境异常，完成验证后即可继续访问", "環境異常，完成驗證後即可繼續訪問"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    classify_failure(200, "https://x.test/", self._page(text), "text/html"),
+                    "CHALLENGE_PAGE",
+                )
+
+    def test_legitimate_chinese_prose_is_not_a_challenge_page(self):
+        """⚠️ 對照組，而且是量出來的：單獨的「驗證」在語料裡 14 次全是正當用法。
+
+        誤報的代價是把一個好來源整筆標成 FETCH_FAILED，**那比漏判貴**。
+        """
+        body = self._page(
+            "設備、材料企業重點提升客戶驗證效率與批次穩定性；"
+            "CONFIRMED 才算交叉驗證通過。已驗證：本文沒有選讀節標記。"
+        )
+        self.assertIsNone(classify_failure(200, "https://x.test/", body, "text/html"))
+
+    def test_rejected_markers_are_recorded_with_reasons(self):
+        """退掉的詞要留理由，而且不可以又出現在啟用清單裡。"""
+        from fetch_evidence import _CHALLENGE_MARKERS
+        self.assertTrue(_CHALLENGE_REJECTED)
+        for term, reason in _CHALLENGE_REJECTED.items():
+            with self.subTest(term=term):
+                self.assertTrue(reason.strip(), f"{term} 沒有寫理由")
+                for form in term.split("／"):
+                    self.assertNotIn(form, _CHALLENGE_MARKERS)
+
+
+class NoTextHeuristicTests(unittest.TestCase):
+    """抓到 200、HTML 有料、文字幾乎沒有——驗證牆的補集（不會自己講話的那些）。
+
+    ⚠️ 這一項**只到 WARN**：它是啟發式，誤判的代價（擋掉一個好來源）比漏判大，
+    同 `looks_like_js_shell` 的取捨。門檻由 `data/source_health.jsonl` 的 33 筆
+    成功探測量出來——真內容的下界是 1,355 字（`federalreserve.gov` 的 profile，
+    那一筆有通過查核的引文），最接近門檻的模糊值是 249。
+    """
+
+    def _record(self, text: str):
+        body = ("<html><body>" + text + "<span></span>" * 60 + "</body></html>").encode("utf-8")
+        fetched = Fetched("https://x.test/", "https://x.test/", 200, body, "text/html")
+        return build_record(fetched, source_id="s", registry={})
+
+    def test_a_nearly_empty_page_warns(self):
+        _, findings = self._record("五個字而已")
+        codes = {f.code: f.severity for f in findings}
+        self.assertEqual(codes.get("LIKELY_NO_TEXT"), "WARN")
+
+    def test_it_never_becomes_a_failure(self):
+        """WARN 不可以升級成 FATAL——那是這條與指紋那條的分界。
+
+        ⚠️ 第一版只斷言 `status == "OK"`，而把嚴重度改成 FATAL 的突變**照樣通過**：
+        `build_record` 決定 `status` 的那一行在這幾個 finding 之前，所以升級嚴重度
+        不會讓 status 變動——**會產生「status: OK 而帶著一個 FATAL」的紀錄**。
+        目前那個位置三個 finding 都是 WARN 所以不是 bug，但這是給下一個人留的陷阱。
+        現在同時斷言兩件事，突變才殺得掉。
+        """
+        record, findings = self._record("五個字而已")
+        self.assertEqual(record["status"], "OK")
+        self.assertEqual([f.code for f in findings if f.severity == "FATAL"], [])
+
+    def test_real_content_does_not_warn(self):
+        _, findings = self._record("內容" * MIN_TEXT_CHARS)
+        self.assertNotIn("LIKELY_NO_TEXT", {f.code for f in findings})
+
+    def test_threshold_sits_below_the_measured_floor_of_real_content(self):
+        """1,355 是量到的真內容下界（那一筆有通過查核的引文）；門檻必須遠低於它。"""
+        self.assertLess(MIN_TEXT_CHARS, 249)
+        self.assertGreater(MIN_TEXT_CHARS, 72)

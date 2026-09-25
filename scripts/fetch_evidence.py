@@ -116,6 +116,19 @@ _FALLBACK_TIERS: dict[str, int] = {
 # 轉址到這些路徑代表拿到的是登入牆，不是內容。
 _LOGIN_PATTERNS = re.compile(r"/(login|signin|sign-in|auth|account|subscribe)\b", re.I)
 # 挑戰頁 / 反爬蟲頁的指紋。
+#
+# ⚠️ **2026-09-25 之前這裡六個指紋全是英文**，於是中文的驗證牆會被判成 `status: OK`。
+# 實案是一個微信公眾號連結：18,165 bytes 的 HTML、抽出來**只有 72 個字**，內容是
+# 「環境異常 當前環境異常，完成驗證後即可繼續訪問。 去驗證」——`TOO_SHORT` 擋不住
+# （遠超 512 bytes 門檻）、`looks_like_js_shell` 也擋不住（需要 ≥50KB），於是那筆
+# 紀錄寫著 OK。**後果不是少一行提醒**：`cross_check_intel` 只驗 `status == "OK"`，
+# 所以「這個網址有證據紀錄」對一個我們從來沒讀到的頁面成立，而那正好打破本檔開頭
+# 第 3 條硬規則（擷取失敗 ≠ 資料變更）。這與英文路徑那批洞是同一個家族的鏡像。
+#
+# **收哪些詞是量出來的**（語料：repo 全部 md ＋ `references/` ＋ 證據紀錄 ＋ 本機快照，
+# 共 38 份／1,588,025 字元）：下面九個詞組**零命中**，簡繁各收一份。
+# ⚠️ **零命中是沒有證據不是沒有風險**——這個語料以本 repo 自己的中文散文為主，不是
+# 一批真實抓回來的中文財經頁；收它們靠的是「這些詞組只出現在驗證牆上」這個結構理由。
 _CHALLENGE_MARKERS = (
     "captcha",
     "are you a robot",
@@ -123,7 +136,41 @@ _CHALLENGE_MARKERS = (
     "enable javascript and cookies",
     "cf-browser-verification",
     "access denied",
+    # 中文（簡／繁各一份；`lowered` 對中文是 no-op，不影響比對）
+    "环境异常", "環境異常",
+    "完成验证", "完成驗證",
+    "去验证", "去驗證",
+    "人机验证", "人機驗證",
+    "滑动验证", "滑動驗證",
+    "安全验证", "安全驗證",
+    "请输入验证码", "請輸入驗證碼",
+    "访问受限", "訪問受限",
+    "验证后", "驗證後",
 )
+
+# **量到會誤報所以不收**，理由記下來——同 `validate_post._EN_REJECTED` 的做法。
+_CHALLENGE_REJECTED = {
+    "验证／驗證": (
+        "單獨的「驗證」在同一批語料裡命中 14 次、**全部是正當用法**"
+        "（`客戶驗證、可靠性測試`／`CONFIRMED 才算交叉驗證通過`／`已驗證：本文沒有…`）。"
+        "⚠️ 而誤報的後果是把一個好來源整筆標成 FETCH_FAILED，"
+        "**那比漏判貴**——所以只收帶動詞或帶狀態的詞組，不收這兩個字本身。"
+    ),
+}
+
+# 抽出來幾乎沒有文字的頁面。**這是上面那批指紋的補集**：驗證牆會自己講話，
+# 而「抓到 200、HTML 有料、文字幾乎沒有」的頁面不一定講話。
+# **門檻是量出來的**（`data/source_health.jsonl` 的 33 筆成功探測）：
+#   72   那個微信驗證牆抽出來的字數
+#   5／6  `krx.co.kr`／`reddit.com` 的首頁——抓到 200 而實質沒內容
+#   249  `mops.twse.com.tw`／`twse.com.tw`（疑似框架頁，最接近門檻的模糊值）
+#   1355 `federalreserve.gov` 的 profile URL——**真內容的下界**，那一筆有通過查核的引文
+# 取 120：在 72 之上、在 249 與 1,355 之下，兩側都留餘裕。
+#
+# ⚠️ **這一項刻意只到 WARN，不進 `classify_failure`**——它是啟發式，而誤判的代價
+# （擋掉一個好來源）比漏判（多一行提醒）大，同 `looks_like_js_shell` 的取捨。
+# 真正的保證仍在別處：沒有欄位或引文通過查核，就沒有任何數字被授權寫進貼文。
+MIN_TEXT_CHARS = 120
 # JS 殼的指紋。抓得到 200、體積也夠大，但實質內容要等前端渲染才出現——
 # 對本工具而言那等於沒抓到，卻不會被 TOO_SHORT 擋下。
 _SHELL_MARKERS = re.compile(r"\b(loading|please enable javascript|you need to enable javascript)\b", re.I)
@@ -653,6 +700,14 @@ def build_record(
             Finding("WARN", "NO_FIELDS_VERIFIED",
                     "抓到了，但沒有任何欄位或引文通過查核——這筆紀錄不授權任何數字，"
                     "只是一份快照")
+        )
+    text_len = len(_text_of(fetched.body, fetched.content_type))
+    if text_len < MIN_TEXT_CHARS:
+        findings.append(
+            Finding("WARN", "LIKELY_NO_TEXT",
+                    f"抽得出來的文字只有 {text_len} 字（HTML {len(fetched.body)} bytes）"
+                    f"——低於 {MIN_TEXT_CHARS}，實質內容可能不在靜態 HTML 裡"
+                    "（驗證牆、框架頁、前端渲染）。⚠️ 這是啟發式，不是判定")
         )
     if looks_like_js_shell(fetched.body, fetched.content_type):
         findings.append(
