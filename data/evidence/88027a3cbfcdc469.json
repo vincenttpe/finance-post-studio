@@ -1,0 +1,82 @@
+{
+  "source": "micron-8k-q3fy26",
+  "retrieved_at": "2026-09-25T08:42:39+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0000723125/000072312526000013/a2026q3ex991-pressrelease.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000013/a2026q3ex991-pressrelease.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "88027a3cbfcdc469287e99a96b3fe87e1eb2a3a2c6745bdc76fe1c98ec50f5fb",
+  "byte_len": 291642,
+  "status": "OK",
+  "fields": {
+    "revenue_q3fy26": "41,456",
+    "revenue_q3fy25": "9,301",
+    "cogs_q3fy26": "6,400",
+    "cogs_q3fy25": "5,793",
+    "inventories_may2026": "8,567",
+    "inventories_aug2025": "8,355",
+    "capex_9m_fy26": "19,602",
+    "capex_9m_fy25": "10,199",
+    "sca_claim": "multi-year Strategic Customer Agreements"
+  },
+  "evidence": [
+    {
+      "field": "revenue_q3fy26",
+      "quote": "Revenue $ 41,456&#160; $ 23,860&#160; $ 9,301&#160; $ 78,959&#160; $ 26,063&#160; Cost of goods sold 6,400&#160; 6,105&#160; 5,793&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "revenue_q3fy25",
+      "quote": "Revenue $ 41,456&#160; $ 23,860&#160; $ 9,301&#160; $ 78,959&#160; $ 26,063&#160; Cost of goods sold 6,400&#160; 6,105&#160; 5,793&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "cogs_q3fy26",
+      "quote": "Revenue $ 41,456&#160; $ 23,860&#160; $ 9,301&#160; $ 78,959&#160; $ 26,063&#160; Cost of goods sold 6,400&#160; 6,105&#160; 5,793&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "cogs_q3fy25",
+      "quote": "Revenue $ 41,456&#160; $ 23,860&#160; $ 9,301&#160; $ 78,959&#160; $ 26,063&#160; Cost of goods sold 6,400&#160; 6,105&#160; 5,793&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "inventories_may2026",
+      "quote": "Inventories 8,567&#160; 8,267&#160; 8,355&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "inventories_aug2025",
+      "quote": "Inventories 8,567&#160; 8,267&#160; 8,355&#160;",
+      "scope": "text"
+    },
+    {
+      "field": "capex_9m_fy26",
+      "quote": "Expenditures for property, plant, and equipment (19,602) (10,199)",
+      "scope": "text"
+    },
+    {
+      "field": "capex_9m_fy25",
+      "quote": "Expenditures for property, plant, and equipment (19,602) (10,199)",
+      "scope": "text"
+    },
+    {
+      "field": "sca_claim",
+      "quote": "We believe our multi-year Strategic Customer Agreements will significantly enhance the durability and predictability of Micron&#8217;s strong financial performance.",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "00758da8080a0dd7e3af7736068e5d4dd144fb5124891dc3519ed58d93275506",
+  "snapshot_path": "data/snapshots/88027a3cbfcdc469287e99a96b3fe87e1eb2a3a2c6745bdc76fe1c98ec50f5fb.raw"
+}
