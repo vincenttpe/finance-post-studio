@@ -460,6 +460,72 @@ class TestNumberWithoutSourceWarn(unittest.TestCase):
         self.assertIn("18,500 點", findings[0].message)
 
 
+class CjkMultiplierQuantityTests(unittest.TestCase):
+    """阿拉伯數字＋中文倍量詞（`41,456 百萬美元`）——2026-09-25 補的那個洞。
+
+    補之前 `_QUANT` 的 CJK 單位清單只有 `億｜兆｜萬`，`百萬` 不在裡面，於是
+    `41,456 百萬美元` 連「這裡有一個數量」都認不出來：**既不算綁定（不會被查核），
+    也不算未綁（`NUM_UNBOUND` 不亮）**。實測全庫 25 處這種寫法，25 處全部看不到，
+    而一篇純中文的貼文因此會拿到一個**空的** OK。
+    """
+
+    def test_new_multipliers_are_recognised(self) -> None:
+        for text, expect in (
+            ("41,456 百萬美元", "41,456 百萬"),
+            ("422 百萬美元", "422 百萬"),
+            ("3 千萬美元", "3 千萬"),
+            ("250 百億美元", "250 百億"),
+            ("7 千億美元", "7 千億"),
+        ):
+            with self.subTest(text=text):
+                m = _QUANT.search(text)
+                self.assertIsNotNone(m, f"{text} 認不出來")
+                self.assertEqual(m.group(), expect)
+
+    def test_wan_yi_beats_wan_because_they_share_a_prefix(self) -> None:
+        """⚠️ `萬億` MUST 排在 `萬` 前面，否則值會被**截短**而不是漏掉。
+
+        補之前 `1 萬億美元` 被認成 `1 萬`——那不是漏認，是認錯：截短後的值拿去比
+        引文，會產生一個看起來很正常的 FATAL。這是**唯一**一個順序敏感的新單位
+        （其餘四個與既有單位沒有共同前綴，第二個字就分開了）。
+        """
+        self.assertEqual(_QUANT.search("1 萬億美元").group(), "1 萬億")
+
+    def test_existing_single_char_units_still_work(self) -> None:
+        for text, expect in (
+            ("1,500 萬", "1,500 萬"),
+            ("6,640 億美元", "6,640 億"),
+            ("18 兆", "18 兆"),
+            ("5%", "5%"),
+            ("850MW", "850MW"),
+            ("四百二十億美元", "四百二十億美元"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_QUANT.search(text).group(), expect)
+
+    def test_bare_multiplier_word_is_not_a_quantity(self) -> None:
+        """位量詞單獨出現不構成數量——沒有數字就不該命中。"""
+        for text in ("百萬人的故事", "談千億市場這件事", "萬億這個詞"):
+            with self.subTest(text=text):
+                self.assertIsNone(_QUANT.search(text))
+
+    def test_normalize_strips_thousands_separator(self) -> None:
+        self.assertEqual(normalize_quant("41,456 百萬"), "41456百萬")
+
+    def test_bound_cjk_amount_is_now_actually_checked(self) -> None:
+        """端到端：中文倍量詞寫法的綁定會真的被送去比對，不再被跳過。
+
+        這是這個洞真正的後果——不是少一行提醒，是 `--check-post` 的 OK 可能是空的。
+        """
+        text = (
+            "## LinkedIn 版（中文）\n\n"
+            "營收 41,456 百萬美元 [evidence:0123456789abcdef#revenue]。\n"
+        )
+        scan = scan_bindings(text)
+        self.assertEqual([b.record_id for b in scan.bindings], ["0123456789abcdef"])
+        self.assertEqual(scan.bindings[0].field, "revenue")
+
+
 if __name__ == "__main__":
     unittest.main()
 

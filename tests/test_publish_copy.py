@@ -128,21 +128,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("拒絕產出", err)
 
-    def test_known_gap_cjk_multiplier_is_invisible_to_gate_one(self) -> None:
-        """⚠️ **第 1 關只看得到 `validate_post._QUANT` 認得的數字寫法。**
+    def test_cjk_multiplier_is_now_visible_to_gate_one(self) -> None:
+        """`41,456 百萬美元` 這個寫法曾對 `_QUANT` 完全隱形，2026-09-25 已補。
 
-        `41,456 百萬美元` 一個字都認不出來（`百萬` 不在單位清單裡），所以它既不算
-        綁定、也不算未綁——一篇純中文、金額全寫成「N 百萬美元」的貼文，
-        `--check-post` 會回報 OK 而**一個數字都沒驗**。實測全庫 25 處這種寫法，
-        25 處全部看不到。
-
-        這一條把現況釘住。**它紅掉代表洞被補了**（`_QUANT` 認得 CJK 倍量詞了），
-        那時要一併改掉 `publish_copy` docstring 裡的這段警告與本測試。
+        補之前：`百萬` 不在單位清單裡，那種數字既不算綁定、也不算未綁——一篇純中文、
+        金額全寫成「N 百萬美元」的貼文，`--check-post` 會印 OK 而**一個數字都沒驗**
+        （實測全庫 25 處，25 處全部看不到）。本條是那個洞的反向釘子：綁定指向不存在
+        的紀錄時**必須**擋下來。
         """
         body = "營收 41,456 百萬美元 [evidence:0123456789abcdef#revenue]。"
-        self.assertIsNone(vp._QUANT.search(body), "`_QUANT` 開始認得 CJK 倍量詞了")
-        code, _, _ = _run(_post(body))
-        self.assertEqual(code, 0, "綁定指向不存在的紀錄，卻因為數字看不見而放行")
+        self.assertIsNotNone(vp._QUANT.search(body), "`_QUANT` 又看不到 CJK 倍量詞了")
+        code, _, err = _run(_post(body))
+        self.assertEqual(code, 1, "綁定指向不存在的紀錄，卻被放行")
+        self.assertIn("拒絕產出", err)
 
     def test_refuses_when_stripped_body_has_fatal(self) -> None:
         code, _, err = _run(_post("中文段落 \U0001f680 。"))
