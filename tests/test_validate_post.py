@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from validate_post import (  # noqa: E402
     _QUANT,
+    cut_at_meta,
     _QUANT_UNIT_REJECTED,
     _REMEDIES,
     analyze,
@@ -21,6 +22,7 @@ from validate_post import (  # noqa: E402
     main,
     normalize_quant,
     scan_bindings,
+    strip_bindings,
 )
 
 
@@ -524,6 +526,68 @@ class CjkMultiplierQuantityTests(unittest.TestCase):
         scan = scan_bindings(text)
         self.assertEqual([b.record_id for b in scan.bindings], ["0123456789abcdef"])
         self.assertEqual(scan.bindings[0].field, "revenue")
+
+
+class LinkedInLengthTests(unittest.TestCase):
+    """LinkedIn 單篇上限。2026-09-26 之前**一條都沒有**——只有 Threads 單則 500。
+
+    那天一篇英文版 3,086 字元交了出去（上限 3,000），`validate_post` 全綠，是人工抓到的。
+    """
+
+    TEARDOWN = (
+        "素材拆解\n- 事實候選：無\n- 觀點區：無\n- 來源層級：無\n"
+        "- 不採用：無\n- 數字綁定：無\n- 語言備註：無\n\n自我檢查：零 emoji\n"
+    )
+
+    def _post(self, body: str) -> str:
+        return f"## LinkedIn 版（英文）\n\n{body}\n\n{self.TEARDOWN}"
+
+    def test_over_limit_is_fatal(self) -> None:
+        f = [x for x in analyze(self._post("a" * 3001)) if x.code == "LINKEDIN_LEN"]
+        self.assertEqual([x.severity for x in f], ["FATAL"])
+        self.assertIn("3001", f[0].message)
+
+    def test_at_limit_passes(self) -> None:
+        """邊界是「超過才紅」，剛好等於上限要放行。"""
+        self.assertNotIn("LINKEDIN_LEN", _codes(self._post("a" * 3000)))
+
+    def test_teardown_is_not_counted(self) -> None:
+        """⚠️ 量原始區段會把拆解算進去，**那會讓每一篇都假紅**。
+
+        `heading_sections` 止於下一個 `## ` 或 `---`，而拆解是一行裸標題，兩者都不符，
+        所以最後一個平台區段會把整份拆解吞進來。這一條釘住長度是先砍 meta 才量的。
+        """
+        body = "a" * 2900
+        long_teardown = self.TEARDOWN + "\n" + "註解 " * 200
+        self.assertNotIn("LINKEDIN_LEN", _codes(f"## LinkedIn 版（英文）\n\n{body}\n\n{long_teardown}"))
+
+    def test_bindings_are_not_counted(self) -> None:
+        """綁定標記貼出去之前會被剝掉，算進長度是假紅。"""
+        body = "a" * 2980 + " [evidence:0123456789abcdef#x]"
+        self.assertNotIn("LINKEDIN_LEN", _codes(self._post(body)))
+
+    def test_both_language_sections_are_measured(self) -> None:
+        """⚠️ 中英各一版**都含 "LinkedIn"**，`_platform_sections` 同平台只留先出現的那一個。
+
+        走那條路會讓第二版完全不被量到，而漏量與通過長得一模一樣。
+        """
+        text = (
+            "## LinkedIn 版（中文）\n\n短的。\n\n"
+            "## LinkedIn 版（英文）\n\n" + "a" * 3200 + "\n\n" + self.TEARDOWN
+        )
+        f = [x for x in analyze(text) if x.code == "LINKEDIN_LEN"]
+        self.assertEqual(len(f), 1)
+        self.assertIn("英文", f[0].message)
+
+    def test_non_linkedin_section_is_not_measured(self) -> None:
+        text = "## Threads 版\n\n" + "a" * 3200 + "\n\n" + self.TEARDOWN
+        self.assertNotIn("LINKEDIN_LEN", _codes(text))
+
+    def test_helpers_are_shared_with_publish_copy(self) -> None:
+        """剝綁定與砍 meta 只能有一份實作（EFM-026）——`publish_copy` 指向這裡。"""
+        import publish_copy as pc
+        self.assertIs(pc.strip_bindings, strip_bindings)
+        self.assertIs(pc._cut_at_meta, cut_at_meta)
 
 
 if __name__ == "__main__":

@@ -314,6 +314,40 @@ _QUANT_FULLWIDTH = str.maketrans("０１２３４５６７８９％", "012345678
 
 _HASHTAG = re.compile(r"(?<![#\w])#(?=\w)")
 _THREADS_SINGLE_LIMIT = 500  # Threads 單則字元上限（post-formats.md）
+#: LinkedIn 單篇字元上限。**與 Threads 那一條不同級**：Threads 超長有一個在體例內的
+#: 解法（拆成接龍），所以那裡是 WARN；LinkedIn 一篇就是一篇，超了平台會截斷或拒收，
+#: 沒有「換個寫法就好」的出路，所以這裡是 FATAL。
+#: ⚠️ 3,000 這個數字來自平台規則（使用者 2026-09-26 指出），**不是我從 LinkedIn 文件
+#: 抓回來核對過的**——它變了這裡要跟著改，而閘門不會自己知道。
+_LINKEDIN_LIMIT = 3000
+
+#: 標記與它前面的空白一起移除——`…同一列 [evidence:x]。` 剝完要是 `…同一列。`
+_MARKER_WITH_SPACE = re.compile(r"[ \u3000]*" + _MARKER.pattern)
+
+
+def strip_bindings(section_body: str) -> str:
+    """移除證據綁定標記，其餘逐字保留。**發佈與量長度共用這一份**（EFM-026）。"""
+    return _MARKER_WITH_SPACE.sub("", section_body).strip()
+
+
+def cut_at_meta(body: str) -> str:
+    """砍掉區段尾端的素材拆解與自我檢查。
+
+    ⚠️ **量長度一定要先砍這個。** `heading_sections` 止於下一個 `## ` 或 `---`，而輸出
+    模板的素材拆解是一行裸標題，兩個條件都不符——最後一個平台區段會把整份拆解吞進來，
+    於是「超過上限」會對每一篇都成立（假紅），而假紅與真紅長得一模一樣。
+    """
+    lines = body.splitlines()
+    heads = _teardown_header_set()
+    for i, ln in enumerate(lines):
+        if ln.strip().casefold() in heads or _SELF_CHECK_LINE.match(ln):
+            return "\n".join(lines[:i])
+    return body
+
+
+def publishable_text(section_body: str) -> str:
+    """真正會被貼出去的那串字：砍掉 meta、剝掉綁定。"""
+    return strip_bindings(cut_at_meta(section_body))
 
 # 每個碼對應的下一步。**訊息說「哪裡錯」不夠，要說「怎麼修」**——尤其 PUNCT：
 # 半形標點的正解是跑 normalize_punctuation.py，而 SKILL.md 步驟 5 明文禁止手改
@@ -335,6 +369,7 @@ _REMEDIES: dict[str, str] = {
     "TEARDOWN_INCOMPLETE": "補上缺的那幾列（格式見 SKILL.md 步驟 0）。沒有具體數字時「數字綁定」寫「無」也算填",
     "HASHTAG": "LinkedIn 上限 0-2 個，其餘平台不堆砌",
     "THREADS_LEN": "濃縮該則，或拆成接龍",
+    "LINKEDIN_LEN": "刪措辭不要刪事實：先砍重複的修飾與已經講過的補語，研判與數字留著。⚠️ 這裡量的是**可發佈長度**（已砍掉素材拆解、剝掉綁定標記），所以不能靠刪拆解來過關。LinkedIn 一篇就是一篇，沒有拆成接龍那條路",
 }
 
 
@@ -709,6 +744,24 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
             findings.append(
                 Finding("INFO", "CTA", f"買賣指令類 {m.group()!r}（英文清單 {word!r}，請人判是否為自身建議）",
                         _ctx(text, m.start()))
+            )
+
+    # FATAL: LinkedIn 單篇字元上限。量的是**可發佈長度**（砍掉 meta、剝掉綁定）——
+    # 量原始區段會把拆解與標記算進去，那是假紅。同一平台的多個區段（中英各一版都含
+    # "LinkedIn"）**各自量**，所以這裡走 heading_sections 而不是 _platform_sections，
+    # 後者刻意「同平台以先出現者為準」，會讓第二版完全不被量到。
+    for head, body in heading_sections(text):
+        if "LinkedIn" not in head:
+            continue
+        n = len(publishable_text(body))
+        if n > _LINKEDIN_LIMIT:
+            findings.append(
+                Finding(
+                    "FATAL",
+                    "LINKEDIN_LEN",
+                    f"{head[3:].strip()} 可發佈長度 {n} 字元，超過 LinkedIn 單篇上限 "
+                    f"{_LINKEDIN_LIMIT}（超出 {n - _LINKEDIN_LIMIT}）",
+                )
             )
 
     # INFO: hashtag 數量（LinkedIn 上限 0–2，其餘平台不堆砌）

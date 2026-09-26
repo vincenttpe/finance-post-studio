@@ -97,7 +97,7 @@ GET /repos/vincenttpe/finance-post-studio   -> private = True
 |------|------|------|
 | 單元測試 | ✅ 存在且全綠（CI 已接，見下） | **以下為 2026-09-01 稽核當時的快照**：`tests/` 五檔 993 行 vs `scripts/` 五檔 1,414 行、129 tests OK / 0.014s。⚠️ 快照不隨 repo 更新，要現況請自己跑 `python3 -m unittest discover -s tests` |
 | 啟動路徑模擬 | ✅ 正確 | 測試以 `sys.path.insert(…, "scripts")` 模擬 `python3 scripts/x.py` 的 `sys.path[0]`，與真實執行方式一致 |
-| 涵蓋的檢查碼 | ✅ **15/15 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE MISSING_PLATFORM NO_DISCLAIMER NO_TIER NUM_NO_SOURCE NUM_UNBOUND PUNCT PUNCT_QUOTE TEARDOWN_INCOMPLETE THREADS_LEN`。⚠️ 這一列是**現況**不是快照，由 `RemedyCoverageTests` 核對：碼加了而這一列沒跟上就紅——本列已經過期過兩次（停在 12 碼而實際 14；停在 14 而實際 15，後者是加 `TEARDOWN_INCOMPLETE` 時當場紅的） |
+| 涵蓋的檢查碼 | ✅ **16/16 全覆蓋** | `ARROW BULLET CTA EMOJI HASHTAG HYPE LINKEDIN_LEN MISSING_PLATFORM NO_DISCLAIMER NO_TIER NUM_NO_SOURCE NUM_UNBOUND PUNCT PUNCT_QUOTE TEARDOWN_INCOMPLETE THREADS_LEN`。⚠️ 這一列是**現況**不是快照，由 `RemedyCoverageTests` 核對：碼加了而這一列沒跟上就紅——本列已經過期過兩次（停在 12 碼而實際 14；停在 14 而實際 15，後者是加 `TEARDOWN_INCOMPLETE` 時當場紅的；第三次是加 `LINKEDIN_LEN` 時，2026-09-26） |
 | 遮蔽機制反向測試 | ⚠ **僅 WARN 級** | 涵蓋 `BULLET`（`tests/test_validate_post.py:185`）、`HYPE`（`:194`）、`:154`；**FATAL 三碼未涵蓋**，見 F2 |
 
 **測試量體與品質都不差**，唯一問題是它們只在有人手動跑時存在。
@@ -552,3 +552,45 @@ CJK 單位清單是 `%／個百分點／倍／元／美元／美金／日圓／�
 寫法若連單位都不寫，一樣看不到——這是既有的取捨不是這次的缺口。
 ⚠️ **只補了這五個倍量詞**：別的寫法（例如 `41,456 佰萬`、全形數字加倍量詞）沒有量過，
 是已知缺口不是掃過了沒事。
+
+
+## 0.12 LinkedIn 的單篇上限沒有任何東西在看（2026-09-26 發現，同日修）
+
+一篇英文版交出去時是 **3,086 字元**，而 LinkedIn 單篇上限是 **3,000**。
+`validate_post` **全綠**——它有 `THREADS_LEN`（Threads 單則 500），**LinkedIn 一條都沒有**。
+是使用者人工抓到的。
+
+| 平台 | 上限 | 修補前 |
+|---|---|---|
+| Threads | 500／則 | 有 `THREADS_LEN`（WARN） |
+| LinkedIn | 3,000／篇 | **沒有任何檢查** |
+
+**severity 刻意與 Threads 不同級**：Threads 超長有一個在體例內的解法（拆成接龍），
+所以那裡是 WARN；LinkedIn 一篇就是一篇，超了平台會截斷或拒收，沒有「換個寫法就好」
+的出路——所以 `LINKEDIN_LEN` 是 **FATAL**。這不是嚴格程度的偏好，是有沒有出路的差別。
+
+### 量的必須是「可發佈長度」，否則每一篇都假紅
+
+⚠️ 量原始區段會把**素材拆解**算進去：`heading_sections` 止於下一個 `## ` 或 `---`，
+而拆解是一行裸標題，兩個條件都不符，所以最後一個平台區段會把整份拆解吞進來（這正是
+§0.11 那批 `publish_copy` 修掉的同一個 bug）。綁定標記同理——它們貼出去之前會被剝掉。
+所以檢查先 `cut_at_meta` 再 `strip_bindings` 才量，兩條都有測試釘住。
+
+⚠️ **走 `_platform_sections` 會漏量第二版**：中英各一版**都含 "LinkedIn"**，而那支函式
+刻意「同平台以先出現者為準」。漏量與通過長得一模一樣，所以改走 `heading_sections`，
+有測試釘住「兩版都要被量到」。
+
+### 順帶把重複的實作收成一份
+
+`strip_bindings` 與 `cut_at_meta` 原本住在 `publish_copy`，而長度檢查也要用它們。
+兩邊各寫一份就會在某天對同一篇稿子算出不同的長度（EFM-026），所以**唯一實作移進
+`validate_post`**，`publish_copy` 指過去，有測試釘住是同一個物件。
+
+### 三道棘輪逐一擋下來
+
+加這個碼的過程被 repo 自己的檢查擋了三次，每一次都是對的：
+`_REMEDIES` 沒登記修法（兩條測試同時紅）、本文件「涵蓋的檢查碼」那一列停在 15 碼。
+**那一列此前已經過期過兩次**，這是第三次當場紅。
+
+⚠️ **3,000 這個數字不是我核對過的**：來自使用者 2026-09-26 的指出，平台改了閘門不會
+自己知道。其餘平台（Facebook）的上限**仍然沒有檢查**，是已知缺口不是查過了沒事。
