@@ -52,39 +52,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_evidence as fe  # noqa: E402
 import validate_post as vp  # noqa: E402
 
-#: 標記與它前面的空白一起移除——`…同一列 [evidence:x]。` 剝完要是
-#: `…同一列。` 而不是 `…同一列 。`
-_MARKER_WITH_SPACE = re.compile(r"[ 　]*" + vp._MARKER.pattern)
-
 #: 檔名裡不能留的字元。**換成 `-` 不是刪掉**：刪掉會讓「26:1-32」變成「261-32」，
 #: 看起來像另一處經節；換成連字號至少看得出這裡原本有東西。
 _UNSAFE_IN_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def strip_bindings(section_body: str) -> str:
-    """移除證據綁定標記，其餘逐字保留。"""
-    return _MARKER_WITH_SPACE.sub("", section_body).strip()
+#: 剝綁定與砍 meta 的**唯一實作在 `validate_post`**（EFM-026）——它同時要拿來量
+#: LinkedIn 的可發佈長度，兩邊各寫一份就會在某天對同一篇稿子算出不同的長度。
+strip_bindings = vp.strip_bindings
 
 
-def _cut_at_meta(body: str) -> str:
-    """砍掉區段尾端的素材拆解與自我檢查。
-
-    ⚠️ **這一刀是必要的，而少了它會靜靜地把拆解貼上去。** `heading_sections` 止於
-    下一個 `## ` 標題或 `---`，而輸出模板的素材拆解**是一行裸標題**（「素材拆解」），
-    兩個條件都不符——於是最後一個平台區段會把整份拆解與自我檢查一起吞進來。實測：
-    2026-09-25 那篇英文版因此由 2,591 字元變成 4,306，**而它照樣通過兩道閘門**
-    （拆解裡沒有 FATAL），差別只有長度。拆解寫的是判讀與「最脆弱的一環」，
-    那是給自己看的。
-
-    界定問 `validate_post`（`_teardown_header_set` 與 `_SELF_CHECK_LINE`），
-    不在這裡另寫一套——兩邊各認一次，「哪幾行算拆解」就會在某天漂開（EFM-026）。
-    """
-    lines = body.splitlines()
-    heads = vp._teardown_header_set()
-    for i, ln in enumerate(lines):
-        if ln.strip().casefold() in heads or vp._SELF_CHECK_LINE.match(ln):
-            return "\n".join(lines[:i])
-    return body
+_cut_at_meta = vp.cut_at_meta
 
 
 def publishable_sections(text: str) -> list[tuple[str, str]]:

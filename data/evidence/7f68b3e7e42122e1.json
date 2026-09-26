@@ -1,0 +1,52 @@
+{
+  "source": "eo-14358-fr-2025-19826",
+  "retrieved_at": "2026-09-26T02:05:21+00:00",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2025-11-07/html/2025-19826.htm",
+  "final_url": "https://www.govinfo.gov/content/pkg/FR-2025-11-07/html/2025-19826.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 www.govinfo.gov 符合官方字尾 .gov，推導為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "7f68b3e7e42122e12db0f3811176b9ebed4d15d2f9db1200974e190d6dae1770",
+  "byte_len": 13592,
+  "status": "OK",
+  "fields": {
+    "eo_number": "14358",
+    "suspension_expiry": "12:01 a.m. EST November 10, 2026",
+    "hts_heading_suspended": "9903.01.63",
+    "prc_ag_suspension_expiry": "December 31, 2026"
+  },
+  "evidence": [
+    {
+      "field": "eo_number",
+      "quote": "Executive Order 14358 of November 4, 2025",
+      "scope": "text"
+    },
+    {
+      "field": "suspension_expiry",
+      "quote": "The United States, in turn, committed to, among other things, maintain the suspension of heightened reciprocal tariffs on imports of the PRC until 12:01 a.m. eastern standard time on November 10, 2026.",
+      "scope": "text"
+    },
+    {
+      "field": "hts_heading_suspended",
+      "quote": "Heading 9903.01.63 and subdivision (v)(xvii)(10) of U.S. note 2 to subchapter III of chapter 99 of the Harmonized Tariff Schedule of the United States shall continue to be suspended until 12:01 a.m. eastern standard time on November 10, 2026.",
+      "scope": "text"
+    },
+    {
+      "field": "prc_ag_suspension_expiry",
+      "quote": "suspending tariffs on a vast swath of United States agricultural products until December 31, 2026",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "96ea890e5f397cb78d0455bbac9a5d52d37a63f62fda51580b4abd0608e00dbe",
+  "snapshot_path": "data/snapshots/7f68b3e7e42122e12db0f3811176b9ebed4d15d2f9db1200974e190d6dae1770.raw"
+}
