@@ -26,6 +26,8 @@ There is also more than one clock. The same order records that China's suspensio
 
 The strongest objection to this reading is the base rate. This same suspension has been rolled at least three times. If rolling it is the norm, then pricing November 10 as tail risk is simply wrong. I cannot prove this time differs, so my claim stays narrow: the date in the instrument is a fact, the extension is not yet one. Those two sentences imply very different positions.
 
+One second-order effect is worth naming. Roll a deadline often enough and people stop pricing it. The base rate above is exactly what that looks like from the inside: the more reliably the date moves, the more rational it becomes to read each summit as theatre and each deadline as noise, and the fewer people are left reading the instrument. That is comfortable until the once it does not move, and then the repricing is abrupt rather than gradual, because almost nobody was carrying the position that it might not. Habituation does not remove the risk. It concentrates it into the one occasion nobody prepared for, and it slowly turns participants into an audience watching the board instead of players with something on it.
+
 The thing to watch is not the communiqué. It is the Federal Register: whether a new instrument appears before November 10, and how many days before. Landing two weeks ahead and landing the day before are two different answers to whether this is an institutional arrangement or a bargaining chip that gets re-negotiated each time. These are personal market observations, not investment advice.
 
 素材拆解
@@ -35,6 +37,7 @@ The thing to watch is not the communiqué. It is the Federal Register: whether a
 - 不採用：指數點位（單一低層級聚合站的精確數字，比沒有數字更危險）、Busan 條款的稅率與大豆噸數（第二層轉述，論證不需要）、約 140 億美元對台軍售（第三層，且我不拿媒體轉述去推市場影響）
 - ⚠️ **數字綁定：兩個 `[evidence:]` 標記都不會被機器查核，實測 `scan_bindings` 掃到 0 個綁定。** 它是把標記配給前面最近的**數量**，而本文的關鍵事實是稅則項目（9903.01.63）、時點（12:01）與日期，`_QUANT` 刻意不收裸數字（年份月份會誤報）。證據紀錄 `7f68b3e7e42122e1` 是真的、快照與雜湊都在、引文可人工核對，**但那是人的工作不是閘門的**——標記留著是為了指路，不是因為它被驗過。⚠️ 裝飾性標記與被查核過的在稿子上長得一模一樣
 - 誠實缺口：「聯邦公報查不到延長的工具」是**弱否定**（兩組關鍵字、單一資料庫、刊登落後），正文已明講；中方那一側的法律文本完全沒有讀到，農產品那一列是**美方命令對該安排的描述**
-- 語言備註：命令原文為英文，中文版為中譯轉述；兩版同一研判、非逐句對譯
+- ⚠️ **兩版不再對稱（依使用者指示）**：英文版多一段二階觀察——政策更迭太快會讓人習慣，而**基本率那個反方，正是習慣化從內部看的樣子**；習慣化不會降低風險，會把它集中到沒人準備的那一次，並把參與者慢慢變成旁邊看棋的觀眾。⚠️ **那是研判不是事實，而且完全沒有量**（沒有量到「有多少人已經不讀工具了」的任何指標），也使英文版帶著一個半的研判、略越本體例的「一篇一個研判」；保留是因為它接的是本文自己的反方，不是另開一題。中文版未加，要加請說
+- 語言備註：命令原文為英文，中文版為中譯轉述；兩版**研判不完全相同**（見上一列）、非逐句對譯
 
 自我檢查：零 emoji／零箭頭／零條列／零喊單／零 hashtag；第一句可單獨站住（升級是預設值，折疊前講完）；一篇只一個研判；第一層事實附紀錄與快照、第二層標明層級並以轉述語呈現、零第三層；反方（基本率）寫在正文；⚠️ 綁定不被機器查核這件事照實寫在拆解裡，不當成已查核；免責中英各一句收在結尾。
