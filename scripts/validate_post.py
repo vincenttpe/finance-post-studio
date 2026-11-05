@@ -221,10 +221,13 @@ def analyze(text: str, *, bundle: bool = False) -> list[Finding]:
     if len(hashtags) > 2:
         findings.append(Finding("INFO", "HASHTAG", f"hashtag 共 {len(hashtags)} 個（LinkedIn 上限 0–2，請檢視）"))
 
-    # WARN: 三平台齊全（bundle 模式）＋ INFO: Threads 單則長度
+    # FATAL: 三平台齊全（bundle 模式）＋ INFO: Threads 單則長度
+    # 齊全與否只認「## <平台>」區段標題（與 _platform_sections 同一事實來源）。
+    # 曾用全文子字串比對，只要平台名出現在任何散文裡就算通過——例如檔頭寫一句
+    # 「本次未產 Threads 版」就足以餵飽檢查，缺版本因此靜默放行。
     if bundle:
         for plat in _PLATFORMS:
-            if plat not in text:
+            if plat not in sections:
                 findings.append(Finding("FATAL", "MISSING_PLATFORM", f"缺少平台版本標題：{plat}"))
         for i, block in enumerate(_threads_blocks(text), 1):
             if len(block) > _THREADS_SINGLE_LIMIT:

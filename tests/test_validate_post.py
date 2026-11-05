@@ -140,7 +140,13 @@ class TestWarn(unittest.TestCase):
         self.assertIn("MISSING_PLATFORM", codes)
 
     def test_bundle_all_platforms_ok(self):
-        text = "LinkedIn ... Facebook ... Threads ...（非投資建議）"
+        # 原本寫成沒有標題的散文（"LinkedIn ... Facebook ... Threads ..."），
+        # 那是照舊版全文子字串比對寫的；齊全只認區段標題，故改為三個真標題。
+        text = (
+            "## LinkedIn 版\n內文（非投資建議）\n"
+            "## Facebook 版\n內文（非投資建議）\n"
+            "## Threads 版\n內文（非投資建議）\n"
+        )
         self.assertNotIn("MISSING_PLATFORM", _codes(text, bundle=True))
 
 
@@ -272,6 +278,42 @@ class TestMissingPlatformIsFatal(unittest.TestCase):
         # 對照：單篇模式只驗一個平台的稿子是正常用法，不得因此報 MISSING_PLATFORM
         self.assertNotIn("MISSING_PLATFORM", _codes(self.ONLY_LINKEDIN))
         self.assertEqual(_run_main(self.ONLY_LINKEDIN), 0)
+
+    def test_prose_mention_does_not_satisfy_platform_check(self):
+        """回歸：檔頭散文提到平台名，不得當成該平台有版本。
+
+        舊版用全文子字串比對，「本次未產 Threads 版」這句話本身就餵飽了檢查，
+        於是缺版本靜默通過（實際出刊時踩到過）。齊全只能認區段標題。
+        """
+        text = (
+            "（依指定只產兩版，本次未產 Threads 版，輸出守門以逐版單檔驗證為準。）\n"
+            "## LinkedIn 版\n內文（非投資建議）\n"
+            "## Facebook 版\n內文（非投資建議）\n"
+        )
+        findings = [f for f in analyze(text, bundle=True) if f.code == "MISSING_PLATFORM"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].severity, "FATAL")
+        self.assertIn("Threads", findings[0].message)
+        self.assertEqual(_run_main(text, "--bundle"), 1)
+
+    def test_platform_names_without_headings_all_missing(self):
+        # 三個平台名都只出現在散文裡，三個版本就都算缺
+        findings = [
+            f for f in analyze("LinkedIn Facebook Threads（非投資建議）", bundle=True)
+            if f.code == "MISSING_PLATFORM"
+        ]
+        self.assertEqual(len(findings), 3)
+
+    def test_heading_with_platform_name_counts_once_per_platform(self):
+        # 對照：真的有三個區段標題時不得誤報（即使別處也提到平台名）
+        text = (
+            "本批三平台齊出，LinkedIn 與 Facebook 走分析體。\n"
+            "## LinkedIn 版\n內文（非投資建議）\n"
+            "## Facebook 版\n內文（非投資建議）\n"
+            "## Threads 版\n內文（非投資建議）\n"
+        )
+        self.assertNotIn("MISSING_PLATFORM", _codes(text, bundle=True))
+        self.assertEqual(_run_main(text, "--bundle"), 0)
 
 
 if __name__ == "__main__":
