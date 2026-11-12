@@ -83,6 +83,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    ```
    > 全形標點是確定性轉換，LLM 手打不穩定；這一步把它收斂成程式規則，等同主專案「硬規則用 code 強制」的原則。
 6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級）與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE。
+   **使用者只指定部分平台時**（如只要 LinkedIn 與 Facebook）：不跑 `--bundle`（缺版本會依設計 FATAL），改為**逐版單檔驗證**，並在輸出開頭註明未產哪些平台。齊全檢查只認 `## <平台>` 區段標題，散文提到平台名不算數。
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py --bundle /tmp/three_versions.txt
    ```
@@ -154,7 +155,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 - [ ] **數字誠實**：未經來源證實的行情/數據一律不寫死；不確定就用定性描述
 - [ ] **標點已過 `normalize_punctuation.py`**（不是手打）：鄰接中文的標點全形（，、。「」？……），`5.6`/`1,000`/`12:30`/URL/股票代號保留半形；`--check` 零殘留
 - [ ] **拆解產物已附**：素材拆解 4 行（事實候選／觀點區／來源層級／不採用的情緒敘事）出現在貼文之前
-- [ ] **已過 `validate_post.py --bundle`**：FATAL=0；WARN/INFO 逐項檢視過
+- [ ] **已過 `validate_post.py --bundle`**（只產部分平台時改為逐版單檔驗證）：FATAL=0；WARN/INFO 逐項檢視過
 - [ ] 立場謙卑（揭露自身限制與盲點）
 - [ ] 信仰內容（若用 A）：個人見證語氣、不做神學斷言、不預設宗派
 
