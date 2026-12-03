@@ -232,7 +232,7 @@ class DateAxisTests(unittest.TestCase):
 
 
 class CompanyLineTests(unittest.TestCase):
-    """公司線是 post-formats.md 追蹤日誌體要的單位；`companies` 欄之前做不出來。"""
+    """公司線是 format-earnings-call.md 追蹤日誌體要的單位；`companies` 欄之前做不出來。"""
 
     def test_pre_schema_and_no_subject_are_counted_separately(self):
         """缺鍵＝沒人查過；空陣列＝查過而沒有公司主體。併成一個數字就分不開了。"""
