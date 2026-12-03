@@ -108,5 +108,28 @@ class ReferenceReachabilityTests(unittest.TestCase):
                     self.assertIn(name, section, f"{heading} 這一節沒有指名 {name}")
 
 
+class MustBudgetTests(unittest.TestCase):
+    """MUST 的數量只准降、不准升。
+
+    2026-12 把 MUST 從 70 個降到 21 個：只留給有程式檢查的規則與產品紅線，其餘改平述句。
+    理由是大寫到處都是就不再顯眼。這條棘輪釘住的是**數量**，不是「留下的那些留得對」
+    ——哪一條算紅線是人工判定。要加 MUST 就先降一個別的，或在 PR 裡說明理由後調高上限。
+    """
+
+    _CEILING = {"SKILL.md": 11, "references": 10}
+
+    def test_must_count_does_not_grow(self):
+        counts = {"SKILL.md": _skill_text().count("MUST"), "references": 0}
+        for name in _reference_files():
+            with open(os.path.join(_REFS, name), encoding="utf-8") as fh:
+                counts["references"] += fh.read().count("MUST")
+        for key, ceiling in self._CEILING.items():
+            with self.subTest(where=key):
+                self.assertLessEqual(
+                    counts[key], ceiling,
+                    f"{key} 的 MUST 有 {counts[key]} 個，上限 {ceiling}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
