@@ -131,5 +131,23 @@ class MustBudgetTests(unittest.TestCase):
                 )
 
 
+class RepoLayoutTests(unittest.TestCase):
+    def test_no_output_markdown_at_skill_root(self):
+        """根目錄是 skill 本體，貼文與報告放 `outputs/`。
+
+        2026-12 前貼文與報告直接寫在根目錄，七份跟著 skill 一起被安裝。
+        只擋根目錄的 `.md`：產出物幾乎都是 markdown，而根目錄該有的 markdown 只有 SKILL.md。
+        """
+        allowed = {"SKILL.md", "README.md"}
+        stray = sorted(
+            n for n in os.listdir(_ROOT)
+            if n.endswith(".md") and n not in allowed and os.path.isfile(os.path.join(_ROOT, n))
+        )
+        self.assertEqual(
+            stray, [],
+            f"根目錄多了這幾份 .md：{'、'.join(stray)}——貼文放 outputs/posts/，報告放 outputs/reports/",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
