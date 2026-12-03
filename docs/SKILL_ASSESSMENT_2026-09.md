@@ -187,3 +187,19 @@ grep -n "NUM_NO_SOURCE" scripts/validate_post.py  # :88 抑制詞、:255 WARN
 
 `docs/QUALITY_GATES_AUDIT.md` 與本檔第 1.2 節裡的 MUST 行號與數量是當時的快照，沒有重算。
 
+---
+
+## 補記（2026-12-03）：產出物搬出 skill 根目錄
+
+- 五篇貼文正本搬到 `outputs/posts/`，兩份報告搬到 `outputs/reports/`（`git mv`，內容不動）。
+  證據紀錄的位置由 `scripts/` 推導（`fetch_evidence.py` 的 `DEFAULT_EVIDENCE_DIR`），
+  所以 `--check-post` 與 `publish_copy.py` 對搬過去的正本照常運作。
+- `SKILL.md`「邊界與原則」寫明新產出放哪裡；`tests/test_skill_reachability.py` 擋根目錄多出的 `.md`。
+- 第 5 列的 `.DS_Store`：兩份已解除追蹤、`.gitignore` 已排除。
+
+⚠️ **`outputs/` 仍在 repo 裡**，若整個 repo 被當作 skill 目錄安裝，它照樣會被帶走。
+這次解決的是「產出物跟 skill 本體混在同一層、看不出哪些是 payload」，不是安裝體積。
+
+**第 5 列仍未裁**：`data/instances/techsoda/style-profile.md` 沒有動。它含具名第三方作者的風格萃取，
+該移出、ignore 還是刪除需要使用者決定；三種做法都不會把內容從 git 歷史裡移除。
+
