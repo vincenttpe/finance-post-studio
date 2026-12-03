@@ -145,3 +145,24 @@ grep -n "NUM_NO_SOURCE" scripts/validate_post.py  # :88 抑制詞、:255 WARN
 （repo 內查無依賴）。⚠️ 那一半要先決定的是**移出還是 ignore**，而且要知道
 **兩者都不會把內容從 git 歷史裡移除**——真的當敏感資料處理就不只是改追蹤狀態。
 未裁。
+
+
+---
+
+## 補記（2026-12-03）：第 2 列已執行
+
+`references/post-formats.md` 由 401 行拆成三平台核心（每次讀）加四份依模式追加讀的格式檔：
+`format-digest.md`、`format-weekly.md`、`format-earnings-call.md`（含追蹤日誌體）、
+`format-longform-common.md`（Insight 層、判讀體例、使用者上傳資料規則）。
+條文是逐行搬移，只改了三處章節指向；「這取決於什麼」一條因為 register B 貼文也用，留在核心。
+
+檔名與本列原先建議的 `formats/*.md` 不同：`tests/test_skill_reachability.py` 的路徑比對
+只認 `references/` 下的單層檔名，放子目錄會讓斷鏈偵測看不到它們。
+
+超過 100 行的 reference 也都補了 `## Contents` 目錄（部分讀取時仍看得到全檔範圍）。
+
+**漏讀風險的防線**：同一支測試新增一條，驗 SKILL.md 三個長文模式那一節各自指名了自己的格式檔。
+追蹤日誌沒有獨立的模式節，靠載入順序第 7 條與 `post-formats.md` 的路由表指過去。
+同樣只驗得到「有沒有被指名」，不是「有沒有被讀」。
+
+第 1 節的字元數與行號表是 2026-09-05 的快照，沒有重算。

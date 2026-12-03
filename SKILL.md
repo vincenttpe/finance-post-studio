@@ -20,10 +20,15 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 1. 讀 `references/voice-profile.md` — **語氣契約：真實貼文歸納、結構骨架、反例、生成前自檢（MUST，非選讀）**
 2. 讀 `references/tone-of-voice.md` — 雙 register 語氣規則（規則層；與第 1 條衝突時，以第 1 條為準）
-3. 讀 `references/post-formats.md` — 三平台格式規則 ＋ 金融內容護欄
+3. 讀 `references/post-formats.md` — 三平台格式規則 ＋ 金融內容護欄（所有模式都讀）
 4. 讀 `references/source-critique.md` — **敘事拆解與來源分級護欄（撰寫前必過，不被表面訊息左右）**
 5. 讀 `references/principle-library.md` — 四本經典的判斷原則（Taleb／Schwed／Kay／Rosling；滲進視角，不掉書袋）
 6. 需要金融題材落地示意時讀 `references/reference-posts.md` — ⚠ 多為「初始種子」鷹架，非真實語料，**不可當語氣基準**
+7. 進入長文模式時追加讀該模式的格式檔（三平台貼文不讀，省下每次載入量）：
+   - 導讀：`references/format-digest.md`
+   - 週報：`references/format-weekly.md`
+   - 法說會報告、追蹤日誌：`references/format-earnings-call.md`
+   - 以上四種都要再讀 `references/format-longform-common.md`（Insight 層、判讀體例與類比校準、使用者上傳資料規則）
 
 
 ---
@@ -151,7 +156,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 導讀模式（使用者要求「導讀」時，取代三平台輸出）
 
-產出單篇策展長文（規格見 `post-formats.md` §導讀體），流程差異：
+產出單篇策展長文。**先讀 `references/format-digest.md` 與 `references/format-longform-common.md`**（規格在這兩份，不在 `post-formats.md`），流程差異：
 
 1. 選題用 preset 抓多關鍵字 OR 過濾：
    ```bash
@@ -164,7 +169,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    查了沒有也要在文中誠實揭露（例如「官網僅見財報，未見獨立新聞稿」）。
 3. 敘事拆解與素材拆解產物（上方步驟 0）照常，附在導讀之前；
    若使用者的提問自帶前提敘事（如「勝負已反轉」），MUST 放進〈風險與反方〉誠實檢驗，不直接放大；
-   自帶類比時（「下一個台積電」「像 2008」）另依 `post-formats.md` §類比校準寫出該類比隱含的等價命題與失效指標。
+   自帶類比時（「下一個台積電」「像 2008」）另依 `format-longform-common.md` §類比校準寫出該類比隱含的等價命題與失效指標。
 4. 標點正規化照常；輸出守門改跑**單檔**（不加 `--bundle`）：
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py /tmp/digest.txt
@@ -175,7 +180,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 週報模式（使用者要求「出一期週報」時）
 
-導讀模式的定期化＋結構化版（規格見 `post-formats.md` §週報體），差異只在兩點：
+導讀模式的定期化＋結構化版。**先讀 `references/format-weekly.md` 與 `references/format-longform-common.md`**，差異只在兩點：
 
 1. 每則入選事件 MUST 先產出**事件判讀 JSON**（欄位定義見 `scripts/validate_intel.py` 檔頭；
    enum 事實來源為 `scripts/taiwan_supply_chain.json`），過 code 守門後才成文：
@@ -205,16 +210,16 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 3. 週報是**封閉式發行**（內部參閱、限定讀者、報頭標示、不產社群版本），
    骨架遵循三問框架（What's new? / So what? / Implications 三軸），
    成文後 MUST 對照 `principle-library.md` 跑四條原則庫檢查點——
-   兩者細節見 `post-formats.md` §週報體。
+   兩者細節見 `format-weekly.md`。
 
 ### 法說會報告模式（使用者要求「某公司法說會報告」時）
 
-單一公司財報/法說事件的專題深掘，規格見 `post-formats.md` §法說會報告體。流程要點：
+單一公司財報/法說事件的專題深掘。**先讀 `references/format-earnings-call.md` 與 `references/format-longform-common.md`**。使用者要求「出追蹤日誌」時讀同兩份（§追蹤日誌體）。流程要點：
 
 1. 數字 MUST 追到第一層（公司新聞稿/IR 頁；逐字稿或使用者上傳資料可補充，上傳資料依
-   §使用者上傳資料規則標注層級與公開性）。
+   `format-longform-common.md` §使用者上傳資料規則標注層級與公開性）。
 2. 抽出「公司自己強調的重點項目」，沿供應鏈軸＋客戶軸展開，逐格標 Insight 強度
-   （`post-formats.md` §Insight 層）。
+   （`format-longform-common.md` §Insight 層）。
 3. 事件判讀入庫、素材拆解、標點/輸出守門與雙免責照常（單檔 validate）。
 
 ---

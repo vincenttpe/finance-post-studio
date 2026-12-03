@@ -86,6 +86,27 @@ class ReferenceReachabilityTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, blob, f"{name} 不在編號載入清單裡")
 
+    def test_each_long_mode_section_names_its_own_format_file(self):
+        """模式專用格式檔不在每次必讀的清單裡，所以**模式那一節自己要指名它**。
+
+        `post-formats.md` 於 2026-12 拆成三平台核心＋各模式格式檔，省下每次載入量；
+        代價是進了模式而沒讀格式檔就整份失規。只驗「那一節有指名」，同上，不驗有沒有被讀。
+        """
+        text = _skill_text()
+        expect = {
+            "### 導讀模式": ("format-digest.md", "format-longform-common.md"),
+            "### 週報模式": ("format-weekly.md", "format-longform-common.md"),
+            "### 法說會報告模式": ("format-earnings-call.md", "format-longform-common.md"),
+        }
+        for heading, names in expect.items():
+            with self.subTest(heading=heading):
+                self.assertIn(heading, text, f"SKILL.md 找不到 {heading} 這一節")
+                body = text.split(heading, 1)[1]
+                nxt = re.search(r"^#{2,3} ", body, re.M)
+                section = body[: nxt.start()] if nxt else body
+                for name in names:
+                    self.assertIn(name, section, f"{heading} 這一節沒有指名 {name}")
+
 
 if __name__ == "__main__":
     unittest.main()
