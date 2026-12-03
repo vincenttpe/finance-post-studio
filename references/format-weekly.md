@@ -16,17 +16,17 @@
 > （supply chain / industry / geopolitical strategy 三軸）。
 
 - **封閉式發行（MUST）**：本文體是**限定讀者的內部簡報**，不是社群貼文——
-  報頭 MUST 標示「內部參閱｜限定讀者｜請勿公開轉載」；不產三平台版本、
+  報頭標示「內部參閱｜限定讀者｜請勿公開轉載」；不產三平台版本、
   零 hashtag、零導流；語氣可比貼文更密，但仍散文段落。
 - **結構（六節固定，對映三問）**：
   1. 本週三大訊號 — **What's new?** 每則 2 句內＋影響方向＋來源層級標註；
      只放「真正新的」數字或事件（source-critique 第五步：新資訊與舊敘事分開）
-  2. 事件解碼 — **So what?** 共同脈絡，MUST 顯性覆蓋三軸：供應鏈結構、產業影響、**地緣戰略含義**
+  2. 事件解碼 — **So what?** 共同脈絡，顯性覆蓋三軸：供應鏈結構、產業影響、**地緣戰略含義**
   3. 台灣供應鏈映射 — **Implications｜supply chain**（taxonomy 見 `scripts/taiwan_supply_chain.json`）
   4. 投資視角 — **Implications｜industry**：只寫鏈段層級受惠/風險結構，**不出個股名單**（紅線，validate_intel 會 WARN）
   5. 協作視角 — **Implications｜strategy**：供應缺口、切入點、應接觸的夥伴類型
   6. 追蹤指標 — CAPEX、政策文本、認證進度等下一步訊號
-- **原則庫檢查點（MUST，成文後對照 `principle-library.md` 自評四條）**：
+- **原則庫檢查點（成文後對照 `principle-library.md` 自評四條）**：
   - Taleb：漲跌未掛單一因果、無倖存者偏差式神準故事
   - Schwed：所有專家預測標明「觀點」並連同其誘因位置一起讀
   - Kay：至少一處問過「這在服務誰／對實體經濟造福什麼」
