@@ -102,7 +102,7 @@ class ReferenceReachabilityTests(unittest.TestCase):
             with self.subTest(heading=heading):
                 self.assertIn(heading, text, f"SKILL.md 找不到 {heading} 這一節")
                 body = text.split(heading, 1)[1]
-                nxt = re.search(r"^#{2,3} ", body, re.M)
+                nxt = re.search(r"^#{2,3} ", body, re.MULTILINE)
                 section = body[: nxt.start()] if nxt else body
                 for name in names:
                     self.assertIn(name, section, f"{heading} 這一節沒有指名 {name}")
