@@ -16,19 +16,24 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ---
 
-## 載入順序（MUST）
+## 載入順序
 
-1. 讀 `references/voice-profile.md` — **語氣契約：真實貼文歸納、結構骨架、反例、生成前自檢（MUST，非選讀）**
+1. 讀 `references/voice-profile.md` — **語氣契約：真實貼文歸納、結構骨架、反例、生成前自檢（非選讀）**
 2. 讀 `references/tone-of-voice.md` — 雙 register 語氣規則（規則層；與第 1 條衝突時，以第 1 條為準）
-3. 讀 `references/post-formats.md` — 三平台格式規則 ＋ 金融內容護欄
+3. 讀 `references/post-formats.md` — 三平台格式規則 ＋ 金融內容護欄（所有模式都讀）
 4. 讀 `references/source-critique.md` — **敘事拆解與來源分級護欄（撰寫前必過，不被表面訊息左右）**
 5. 讀 `references/principle-library.md` — 四本經典的判斷原則（Taleb／Schwed／Kay／Rosling；滲進視角，不掉書袋）
 6. 需要金融題材落地示意時讀 `references/reference-posts.md` — ⚠ 多為「初始種子」鷹架，非真實語料，**不可當語氣基準**
+7. 進入長文模式時追加讀該模式的格式檔（三平台貼文不讀，省下每次載入量）：
+   - 導讀：`references/format-digest.md`
+   - 週報：`references/format-weekly.md`
+   - 法說會報告、追蹤日誌：`references/format-earnings-call.md`
+   - 以上四種都要再讀 `references/format-longform-common.md`（Insight 層、判讀體例與類比校準、使用者上傳資料規則）
 
 
 ---
 
-## Register 選擇（每次撰寫前 MUST 決定）
+## Register 選擇（每次撰寫前先決定）
 
 本 skill 內建兩種聲音，預設依下列規則自動選，使用者明講則以使用者為準：
 
@@ -52,7 +57,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    ```
    來源細節見 `trend-sources.md`；新增/調整 feed 與 subreddit 改 `scripts/sources.json` 即可（找不到該檔會自動 fallback 內建預設）。
 2. 把回傳的排序清單呈現給使用者，**請使用者挑一個**（或自己給主題）。
-   - **數字來源門檻（MUST）**：選題後若貼文要寫**具體數字**（漲跌幅、估值、點位），因預設抓的是媒體 RSS（第三層），MUST 先補第一手來源（財報/官方數字）或請使用者提供；無法證實就改定性描述，**不寫死**（呼應 `source-critique.md` 來源分級）。
+   - **數字來源門檻（MUST）**：選題後若貼文要寫**具體數字**（漲跌幅、估值、點位），因預設抓的是媒體 RSS（第三層），先補第一手來源（財報/官方數字）或請使用者提供；無法證實就改定性描述，**不寫死**（呼應 `source-critique.md` 來源分級）。
 
      **層級與引文用 code 定案（MUST，勿靠自覺）**：要寫進貼文的每個具體數字，先跑一次證據擷取，
      由網域登錄表推導層級、並強制引文真的出現在抓回的內容裡：
@@ -80,9 +85,9 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 拿到主題後：
 
-0. **敘事拆解（MUST，動筆前先做）＋可審計產物**：依 `source-critique.md` 對手上素材跑「五步事實／觀點拆解」＋判定來源層級。把「事實候選（可溯源數字/事件）」與「觀點區（看好/預期/恐怕等推論）」分開；只讓第一層原始資料當事實寫進貼文，第二、三層一律用「某某認為／某報導指出」轉述。寫作時自己也不複製六大操弄手法（標題黨、事後歸因、幸存者偏差、循環論證、模板化、陰謀恐慌）。
+0. **敘事拆解（動筆前先做）＋可審計產物**：依 `source-critique.md` 對手上素材跑「五步事實／觀點拆解」＋判定來源層級。把「事實候選（可溯源數字/事件）」與「觀點區（看好/預期/恐怕等推論）」分開；只讓第一層原始資料當事實寫進貼文，第二、三層一律用「某某認為／某報導指出」轉述。寫作時自己也不複製六大操弄手法（標題黨、事後歸因、幸存者偏差、循環論證、模板化、陰謀恐慌）。
 
-   **MUST 把拆解收斂成一段可審計的中間產物**（讓 `source-critique.md` 不只是理念），用以下短格式，附在三版貼文「之前」（預設每列一行；使用者要詳細再展開）：
+   **把拆解收斂成一段可審計的中間產物**（讓 `source-critique.md` 不只是理念），用以下短格式，附在三版貼文「之前」（預設每列一行；使用者要詳細再展開）：
    ```
    素材拆解
    - 事實候選（可溯源）：…
@@ -151,20 +156,20 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 導讀模式（使用者要求「導讀」時，取代三平台輸出）
 
-產出單篇策展長文（規格見 `post-formats.md` §導讀體），流程差異：
+產出單篇策展長文。**先讀 `references/format-digest.md` 與 `references/format-longform-common.md`**（規格在這兩份，不在 `post-formats.md`），流程差異：
 
 1. 選題用 preset 抓多關鍵字 OR 過濾：
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
    ```
    preset 定義在 `scripts/sources.json` 的 `query_presets`，新讀者群/新主題直接加一組即可。
-2. 選 2~3 則**互相成脈絡**的事件，MUST 逐則讀原文查證（fetch 清單只是索引），
+2. 選 2~3 則**互相成脈絡**的事件，逐則讀原文查證（fetch 清單只是索引），
    查證結果以 `fetch_evidence.py` 留下證據紀錄與快照；
    讀不到原文的降為定性引用並在文中明說層級。第一手來源（公司新聞稿/官方數據）能查就查，
    查了沒有也要在文中誠實揭露（例如「官網僅見財報，未見獨立新聞稿」）。
 3. 敘事拆解與素材拆解產物（上方步驟 0）照常，附在導讀之前；
-   若使用者的提問自帶前提敘事（如「勝負已反轉」），MUST 放進〈風險與反方〉誠實檢驗，不直接放大；
-   自帶類比時（「下一個台積電」「像 2008」）另依 `post-formats.md` §類比校準寫出該類比隱含的等價命題與失效指標。
+   若使用者的提問自帶前提敘事（如「勝負已反轉」），要放進〈風險與反方〉誠實檢驗，不直接放大；
+   自帶類比時（「下一個台積電」「像 2008」）另依 `format-longform-common.md` §類比校準寫出該類比隱含的等價命題與失效指標。
 4. 標點正規化照常；輸出守門改跑**單檔**（不加 `--bundle`）：
    ```bash
    python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py /tmp/digest.txt
@@ -175,7 +180,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 週報模式（使用者要求「出一期週報」時）
 
-導讀模式的定期化＋結構化版（規格見 `post-formats.md` §週報體），差異只在兩點：
+導讀模式的定期化＋結構化版。**先讀 `references/format-weekly.md` 與 `references/format-longform-common.md`**，差異只在兩點：
 
 1. 每則入選事件 MUST 先產出**事件判讀 JSON**（欄位定義見 `scripts/validate_intel.py` 檔頭；
    enum 事實來源為 `scripts/taiwan_supply_chain.json`），過 code 守門後才成文：
@@ -204,22 +209,22 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    `--no-verify` 繞過，反而把守門整個廢掉。
 3. 週報是**封閉式發行**（內部參閱、限定讀者、報頭標示、不產社群版本），
    骨架遵循三問框架（What's new? / So what? / Implications 三軸），
-   成文後 MUST 對照 `principle-library.md` 跑四條原則庫檢查點——
-   兩者細節見 `post-formats.md` §週報體。
+   成文後對照 `principle-library.md` 跑四條原則庫檢查點——
+   兩者細節見 `format-weekly.md`。
 
 ### 法說會報告模式（使用者要求「某公司法說會報告」時）
 
-單一公司財報/法說事件的專題深掘，規格見 `post-formats.md` §法說會報告體。流程要點：
+單一公司財報/法說事件的專題深掘。**先讀 `references/format-earnings-call.md` 與 `references/format-longform-common.md`**。使用者要求「出追蹤日誌」時讀同兩份（§追蹤日誌體）。流程要點：
 
 1. 數字 MUST 追到第一層（公司新聞稿/IR 頁；逐字稿或使用者上傳資料可補充，上傳資料依
-   §使用者上傳資料規則標注層級與公開性）。
+   `format-longform-common.md` §使用者上傳資料規則標注層級與公開性）。
 2. 抽出「公司自己強調的重點項目」，沿供應鏈軸＋客戶軸展開，逐格標 Insight 強度
-   （`post-formats.md` §Insight 層）。
+   （`format-longform-common.md` §Insight 層）。
 3. 事件判讀入庫、素材拆解、標點/輸出守門與雙免責照常（單檔 validate）。
 
 ---
 
-## 自我檢查清單（每次輸出 MUST 自評並附結果）
+## 自我檢查清單（每次輸出都自評並附結果）
 
 逐項打勾，任一不過就重寫：
 
@@ -246,7 +251,8 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 規則執行層級（哪幾條有 code 撐、哪幾條只靠自覺）
 
-> 為什麼要有這張表：本 SKILL 的 MUST 讀起來份量相同，但**只有少數真的擋得住**。
+> 為什麼要有這張表：本 SKILL 的 MUST 只留給兩種規則——有程式檢查的，與產品紅線；其餘規則用平述句寫，
+> 份量靠理由不靠大寫。但**有程式檢查不等於擋得住**：有的只擋綁定路徑、有的只是 WARN。
 > 不標出來，`validate_post.py` 綠燈就會被誤讀成「這篇可以發了」。
 > 完整盤點見 `docs/QUALITY_GATES_AUDIT.md`。
 
@@ -281,5 +287,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 - **非投資建議**：本 skill 只產「觀察與反思」初稿，不構成任何買賣建議；具體決策由使用者自行負責。
 - **不編造數字**：行情、漲跌幅、估值等數據若未由抓取結果或使用者提供證實，一律不寫死，改用定性語言或請使用者補上。
 - **不自動發布**：本 skill 只到「產出貼文」，複製貼上由使用者決定。
+- **產出物存放處**：要留檔的貼文正本放 `outputs/posts/`，導讀／週報／法說會報告放 `outputs/reports/`，不放在 skill 根目錄。根目錄是 skill 本體，安裝時會整個帶走；`tests/test_skill_reachability.py` 會擋根目錄多出的 `.md`。
 - **新增範本即演進語氣**：使用者貼新範本時，更新 `reference-posts.md`，必要時校準 `tone-of-voice.md`。
+- **MUST 只留給有程式檢查的規則與產品紅線**：其餘規則用平述句加理由。大寫到處都是就不再顯眼，而且會讓沒有任何東西擋的規則讀起來跟擋得住的一樣重。新增規則時照這個分法，上限由 `tests/test_skill_reachability.py` 的棘輪顧著。
 - **護欄從嚴增列（避免對齊稅）**：能碼化的硬規則優先用 code 強制；不能碼化的軟護欄，新增前先問「是否值得占 prompt 預算」，寧刪勿疊——護欄過度堆疊會讓語氣變僵、換不到等值的品質，那是對齊稅。

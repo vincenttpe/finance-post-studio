@@ -145,3 +145,61 @@ grep -n "NUM_NO_SOURCE" scripts/validate_post.py  # :88 抑制詞、:255 WARN
 （repo 內查無依賴）。⚠️ 那一半要先決定的是**移出還是 ignore**，而且要知道
 **兩者都不會把內容從 git 歷史裡移除**——真的當敏感資料處理就不只是改追蹤狀態。
 未裁。
+
+
+---
+
+## 補記（2026-12-03）：第 2 列已執行
+
+`references/post-formats.md` 由 401 行拆成三平台核心（每次讀）加四份依模式追加讀的格式檔：
+`format-digest.md`、`format-weekly.md`、`format-earnings-call.md`（含追蹤日誌體）、
+`format-longform-common.md`（Insight 層、判讀體例、使用者上傳資料規則）。
+條文是逐行搬移，只改了三處章節指向；「這取決於什麼」一條因為 register B 貼文也用，留在核心。
+
+檔名與本列原先建議的 `formats/*.md` 不同：`tests/test_skill_reachability.py` 的路徑比對
+只認 `references/` 下的單層檔名，放子目錄會讓斷鏈偵測看不到它們。
+
+超過 100 行的 reference 也都補了 `## Contents` 目錄（部分讀取時仍看得到全檔範圍）。
+
+**漏讀風險的防線**：同一支測試新增一條，驗 SKILL.md 三個長文模式那一節各自指名了自己的格式檔。
+追蹤日誌沒有獨立的模式節，靠載入順序第 7 條與 `post-formats.md` 的路由表指過去。
+同樣只驗得到「有沒有被指名」，不是「有沒有被讀」。
+
+第 1 節的字元數與行號表是 2026-09-05 的快照，沒有重算。
+
+
+---
+
+## 補記（2026-12-03）：MUST 由 70 個降到 21 個
+
+`SKILL.md` 19 → 11，`references/` 51 → 10（兩邊各含一到三處是在談 MUST 這個詞本身）。分法：**有程式檢查的規則與產品紅線留 MUST，
+其餘改平述句**，規則本身與理由一個字沒刪，只拿掉大寫。
+
+留下的：數字來源門檻與追到第一層、層級與引文用 code 定案、標點正規化、輸出守門、
+紀錄層查核、`publish_copy.py`、事件判讀 JSON、三版同出、週報判讀流程（以上有程式）；
+金融內容硬護欄、語氣絕對禁區、MNPI 劃界、疑似未公開資料隔離、週報封閉式發行（以上紅線）。
+
+⚠️ **留下 MUST 不等於擋得住**——「數字追到第一層」仍然只有綁定路徑是 blocking，
+見 `SKILL.md` §規則執行層級。這次改的是讀起來的份量，沒有任何一條規則的執行層級因此改變。
+
+⚠️ **哪一條算紅線是人工判定**。`tests/test_skill_reachability.py` 的棘輪只釘住數量上限
+（`SKILL.md` 11、`references/` 10），不驗留下的那些留得對。
+
+`docs/QUALITY_GATES_AUDIT.md` 與本檔第 1.2 節裡的 MUST 行號與數量是當時的快照，沒有重算。
+
+---
+
+## 補記（2026-12-03）：產出物搬出 skill 根目錄
+
+- 五篇貼文正本搬到 `outputs/posts/`，兩份報告搬到 `outputs/reports/`（`git mv`，內容不動）。
+  證據紀錄的位置由 `scripts/` 推導（`fetch_evidence.py` 的 `DEFAULT_EVIDENCE_DIR`），
+  所以 `--check-post` 與 `publish_copy.py` 對搬過去的正本照常運作。
+- `SKILL.md`「邊界與原則」寫明新產出放哪裡；`tests/test_skill_reachability.py` 擋根目錄多出的 `.md`。
+- 第 5 列的 `.DS_Store`：兩份已解除追蹤、`.gitignore` 已排除。
+
+⚠️ **`outputs/` 仍在 repo 裡**，若整個 repo 被當作 skill 目錄安裝，它照樣會被帶走。
+這次解決的是「產出物跟 skill 本體混在同一層、看不出哪些是 payload」，不是安裝體積。
+
+**第 5 列仍未裁**：`data/instances/techsoda/style-profile.md` 沒有動。它含具名第三方作者的風格萃取，
+該移出、ignore 還是刪除需要使用者決定；三種做法都不會把內容從 git 歷史裡移除。
+
