@@ -1,0 +1,106 @@
+{
+  "source": "nvda-q3fy27",
+  "retrieved_at": "2026-12-13T14:12:11+08:00",
+  "url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027",
+  "final_url": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 nvidia.com 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html; charset=utf-8",
+  "content_sha256": "7b6d449e2d8b9f772907a631e180cb1e12f3b963b039514b6b92c852691bbc10",
+  "byte_len": 398670,
+  "status": "OK",
+  "fields": {
+    "rev_q3": "115.8 billion up 103%",
+    "dc_rev_q3": "107.6 billion up 110%",
+    "guide_q4": "130.0 billion plus or minus 3%",
+    "guide_extra_week": "includes an additional week",
+    "gm_q3": "74.8%",
+    "gm_guide_q4": "71.0% to 72.0%",
+    "net_income": "65,287 / 31,910 / 183,297",
+    "ocf": "48,253 / 23,750 / 122,675",
+    "receivables": "81,033 / 38,466",
+    "inventories": "39,724 / 21,403",
+    "equity_purchases": "58,100 / 4,952",
+    "nonmarketable": "65,528 / 22,251",
+    "lt_debt": "32,371 / 7,469"
+  },
+  "evidence": [
+    {
+      "field": "rev_q3",
+      "quote": "revenue for the third quarter ended October 25, 2026, of $115.8 billion, up 20% from the previous quarter and up 103% from a year ago",
+      "scope": "text"
+    },
+    {
+      "field": "dc_rev_q3",
+      "quote": "Third-quarter revenue was $107.6 billion, up 21% from the previous quarter and up 110% from a year ago",
+      "scope": "text"
+    },
+    {
+      "field": "guide_q4",
+      "quote": "Revenue is expected to be $130.0 billion, plus or minus 3%. NVIDIA is not assuming any Data Center compute revenue from China in its outlook.",
+      "scope": "text"
+    },
+    {
+      "field": "guide_extra_week",
+      "quote": "outlook for the fourth quarter of fiscal 2027, which includes an additional week",
+      "scope": "text"
+    },
+    {
+      "field": "gm_q3",
+      "quote": "GAAP and non-GAAP gross margins were 74.8% and 74.9%, respectively.",
+      "scope": "text"
+    },
+    {
+      "field": "gm_guide_q4",
+      "quote": "GAAP and non-GAAP gross margins are expected to be between 71.0% and 72.0%.",
+      "scope": "text"
+    },
+    {
+      "field": "net_income",
+      "quote": "Net income $ 65,287 &nbsp; $ 31,910 &nbsp; $ 183,297 &nbsp; $ 77,107",
+      "scope": "text"
+    },
+    {
+      "field": "ocf",
+      "quote": "Net cash provided by operating activities &nbsp; 48,253 &nbsp; &nbsp; &nbsp; 23,750 &nbsp; &nbsp; &nbsp; 122,675 &nbsp; &nbsp; &nbsp; 66,530",
+      "scope": "text"
+    },
+    {
+      "field": "receivables",
+      "quote": "Accounts receivable, net &nbsp; &nbsp; 81,033 &nbsp; &nbsp; 38,466",
+      "scope": "text"
+    },
+    {
+      "field": "inventories",
+      "quote": "Inventories &nbsp; &nbsp; 39,724 &nbsp; &nbsp; 21,403",
+      "scope": "text"
+    },
+    {
+      "field": "equity_purchases",
+      "quote": "Purchases of equity securities &nbsp; (15,696 ) &nbsp; &nbsp; (3,706 ) &nbsp; &nbsp; (58,100 ) &nbsp; &nbsp; (4,952 )",
+      "scope": "text"
+    },
+    {
+      "field": "nonmarketable",
+      "quote": "Non-marketable securities &nbsp; &nbsp; 65,528 &nbsp; &nbsp; 22,251",
+      "scope": "text"
+    },
+    {
+      "field": "lt_debt",
+      "quote": "Long-term debt &nbsp; &nbsp; 32,371 &nbsp; &nbsp; 7,469",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "983a28e9b869b271d8b82ab4e86e305171f2c0c199912e65e989e9c0f8dc4ecb",
+  "snapshot_path": "data/snapshots/7b6d449e2d8b9f772907a631e180cb1e12f3b963b039514b6b92c852691bbc10.raw"
+}
