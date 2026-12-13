@@ -1,0 +1,40 @@
+{
+  "source": "nvda-ceo-transition",
+  "retrieved_at": "2026-12-13T14:12:27+08:00",
+  "url": "https://nvidianews.nvidia.com/news/nvidia-announces-ceo-transition",
+  "final_url": "https://nvidianews.nvidia.com/news/nvidia-announces-ceo-transition",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 nvidia.com 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html; charset=utf-8",
+  "content_sha256": "e24ca16ca95b52100b61c4a5c2d54c75e9b3de3eabc1868313745dcc179097ba",
+  "byte_len": 63399,
+  "status": "OK",
+  "fields": {
+    "ceo_resigned": "resigned effective immediately",
+    "ceo_interim": "Kress interim CEO"
+  },
+  "evidence": [
+    {
+      "field": "ceo_resigned",
+      "quote": "Jensen Huang has resigned as President, Chief Executive Officer, and a member of the Board, effective immediately.",
+      "scope": "text"
+    },
+    {
+      "field": "ceo_interim",
+      "quote": "has agreed to serve as Interim Chief Executive Officer",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "27bce84ca0638ae571f68d0d2f1d6266d66962ac40216faaacb0f62693124262",
+  "snapshot_path": "data/snapshots/e24ca16ca95b52100b61c4a5c2d54c75e9b3de3eabc1868313745dcc179097ba.raw"
+}
