@@ -136,9 +136,9 @@ class RepoLayoutTests(unittest.TestCase):
         """根目錄是 skill 本體，貼文與報告放 `outputs/`。
 
         2026-12 前貼文與報告直接寫在根目錄，七份跟著 skill 一起被安裝。
-        只擋根目錄的 `.md`：產出物幾乎都是 markdown，而根目錄該有的 markdown 只有 SKILL.md。
+        只擋根目錄的 `.md`：產出物幾乎都是 markdown，而根目錄該有的 markdown 是 SKILL.md、README.md 與 CLAUDE.md。
         """
-        allowed = {"SKILL.md", "README.md"}
+        allowed = {"SKILL.md", "README.md", "CLAUDE.md"}
         stray = sorted(
             n for n in os.listdir(_ROOT)
             if n.endswith(".md") and n not in allowed and os.path.isfile(os.path.join(_ROOT, n))
