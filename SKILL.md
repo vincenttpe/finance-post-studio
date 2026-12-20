@@ -67,6 +67,9 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
      python3 scripts/fetch_evidence.py <URL> \
        --field share_anthropic=40 --quote "share_anthropic=40% of enterprise LLM API spend"
      ```
+     抓 SEC 需要使用者自己設好環境變數 `FPS_CONTACT_EMAIL`（SEC 要求 User-Agent 帶聯絡方式）；
+     沒設會回 403。那是身分問題，不要替使用者填信箱，請他設定後再抓。
+
      同一個數字有兩個來源時，用 `compare_evidence.py a.json b.json` 判定，**不要自己比**：
      它會先擋掉抓取失敗與脈絡不同（不同地區／語言／登入狀態的值不可相比），
      `CONFIRMED` 才算交叉驗證通過，`MISMATCH`／`NEEDS_REVIEW` 一律轉人工，不自行選邊。

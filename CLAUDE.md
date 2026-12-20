@@ -19,6 +19,7 @@ Finance Post Studio 是一個 Claude skill 加一組驗證腳本，用 Vincent �
 - 唯一的第三方依賴是 `reportlab`，只有 `scripts/md2pdf.py` 會用到。
 - Lint 用 ruff，CI 釘死在 `ruff==0.15.8`。
 - 沒有套件設定檔，也不需要 API key；RSS 和 Hacker News 來源都是公開的。
+- `fetch_evidence.py` 的 User-Agent 聯絡信箱只從環境變數 `FPS_CONTACT_EMAIL` 讀，程式碼裡沒有預設值。抓 SEC 需要它；沒設時 SEC 回 403，來源准入的棘輪測試會跳過。
 - Claude Code 的 skill 連結：`~/.claude/skills/finance-post-studio` 是指向 `/workspace/finance-post-studio` 的 symlink，也就是這個 repo 在本機的 clone。
 
 ## 3. 建置與執行
