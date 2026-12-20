@@ -11,18 +11,18 @@
 
 ```bash
 # 財經新聞 RSS（預設）
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py
+python3 scripts/fetch_trends.py
 
 # 用關鍵字過濾標題
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --query "Fed"
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --query "inflation"
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --query "NVDA"
+python3 scripts/fetch_trends.py --query "Fed"
+python3 scripts/fetch_trends.py --query "inflation"
+python3 scripts/fetch_trends.py --query "NVDA"
 
 # 列多一點
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --top 20
+python3 scripts/fetch_trends.py --top 20
 
 # 導讀模式選題：多關鍵字 OR 過濾（preset 定義在 scripts/sources.json 的 query_presets）
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
+python3 scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
 ```
 
 > ⚠ RSS 端點偶有改版/失效。腳本對每個 feed 採 best-effort，失敗自動略過並在 stderr 標示。若全部 feed 都拿不到（無網路/全失效），**不要編造行情**，改用下面的 HN 備援或請使用者直接給主題。新增/替換 feed：編輯 `scripts/sources.json` 的 `news_feeds`（缺檔時腳本 fallback 內建預設）。
@@ -32,8 +32,8 @@ python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset ta
 HN 本身偏科技，但 `--query` 搭財經關鍵字可撈到總經/金融科技/市場討論，且帶讚數與留言數可排互動。RSS 全失效時的穩定退路。
 
 ```bash
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source hn --query "stock market"
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source hn --query "Federal Reserve"
+python3 scripts/fetch_trends.py --source hn --query "stock market"
+python3 scripts/fetch_trends.py --source hn --query "Federal Reserve"
 ```
 
 ## best-effort 來源：Reddit 財經版
@@ -41,9 +41,9 @@ python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source hn
 Reddit 近年常以 IP/UA 封鎖非瀏覽器請求（回 403）。抓不到時自動略過。帶讚數/留言數，能看散戶情緒。
 
 ```bash
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source reddit
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source reddit --subreddits stocks investing economics
-python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --source all --top 20
+python3 scripts/fetch_trends.py --source reddit
+python3 scripts/fetch_trends.py --source reddit --subreddits stocks investing economics
+python3 scripts/fetch_trends.py --source all --top 20
 ```
 
 預設 subreddit 清單（`--source reddit` 時）：

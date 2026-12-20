@@ -1,6 +1,6 @@
-# CLAUDE.md 草稿 — finance-post-studio
+# CLAUDE.md — finance-post-studio
 
-> 草稿，尚未放入 repo。本 repo 目前沒有 `CLAUDE.md`，也沒有 `README.md`；入口是根目錄的 `SKILL.md`。
+> 本 repo 沒有 `README.md`；入口是根目錄的 `SKILL.md`。
 
 ## 1. 專案說明
 
