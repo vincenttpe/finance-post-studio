@@ -82,10 +82,17 @@ except ImportError:  # 允許從別的工作目錄呼叫
 # 取回的可能是不同版本的頁面，所以舊紀錄不會被追溯改寫，跨 key 的值也不可直接相比。
 # 這是刻意的——把新身分的結果寫進舊 key 才是真的問題。
 #
-# 信箱可用 `FPS_CONTACT_EMAIL` 覆寫（改用專案信箱時不必動程式碼）。
-# ⚠️ 預設值會進 git 歷史、對有 repo 權限的人都看得見。
-CONTACT_EMAIL = os.environ.get("FPS_CONTACT_EMAIL", "bohaoting@gmail.com")
-USER_AGENT = f"finance-post-studio/1.0 (personal content research tool; {CONTACT_EMAIL})"
+# 信箱**只從 `FPS_CONTACT_EMAIL` 讀，程式碼裡沒有預設值**（2026-12-20 移除）。
+# 這是公開 repo：寫死的信箱會進 git 歷史、跟著每一份 clone 與 fork 走，而且任何人
+# 跑這支腳本都會用那個人的名義對外發請求。沒設定時 User-Agent 不帶聯絡方式，
+# 一般來源照常可抓；SEC 會回 403，`fetch()` 會在訊息裡指出是少了這個變數。
+#
+# ⚠️ 2026-12-20 之前的證據紀錄與健檢紀錄是在「帶信箱」的身分下抓的。要讓新紀錄與
+# 它們落在同一個 `context_key`，把 `FPS_CONTACT_EMAIL` 設成當時用的那個信箱；
+# 沒設就是另一個身分，舊紀錄不會被追溯改寫，跨 key 的值照舊不可相比。
+CONTACT_EMAIL = os.environ.get("FPS_CONTACT_EMAIL", "").strip()
+_UA_BASE = "finance-post-studio/1.0 (personal content research tool"
+USER_AGENT = f"{_UA_BASE}; {CONTACT_EMAIL})" if CONTACT_EMAIL else f"{_UA_BASE})"
 TIMEOUT_SECONDS = 25
 # 短於此長度的 HTML 幾乎都是錯誤頁或挑戰頁，不是內容頁。
 MIN_BODY_BYTES = 512
@@ -381,8 +388,14 @@ def fetch(url: str, *, timeout: int = TIMEOUT_SECONDS) -> Fetched:
         fetched = Fetched(url, exc.geturl() or url, exc.code, body,
                           exc.headers.get("Content-Type", "") if exc.headers else "")
         fetched.failure = classify_failure(exc.code, fetched.final_url, body, fetched.content_type)
+        hint = ""
+        if exc.code == 403 and not CONTACT_EMAIL:
+            hint = (
+                "（未設定 FPS_CONTACT_EMAIL：SEC 這類來源要求 User-Agent 帶聯絡方式，"
+                "不帶就回 403。這是身分問題，不是文件不存在）"
+            )
         fetched.findings.append(
-            Finding("FATAL", fetched.failure or "HTTP_ERROR", f"{url} 回應 HTTP {exc.code}")
+            Finding("FATAL", fetched.failure or "HTTP_ERROR", f"{url} 回應 HTTP {exc.code}{hint}")
         )
         return fetched
     except (urllib.error.URLError, ssl.SSLError, OSError) as exc:

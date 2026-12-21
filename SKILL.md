@@ -1,6 +1,6 @@
 ---
 name: finance-post-studio
-description: 用使用者本人的語氣產出金融市場觀察社群貼文（LinkedIn、Facebook、Threads 三版本），可在「沉思散文＋價值反思」與「專業財經分析」兩種 register 間切換；另有「導讀體」策展長文（如台灣供應鏈導讀，幫特定讀者建立判讀框架）。可先抓財經新聞 RSS／社群熱門市場話題供挑選（Level 2）。當使用者想寫金融/市場/投資觀察貼文、想出一期新聞導讀、發想市場主題、或輸入 /finance-post 時觸發。
+description: 用使用者本人的語氣產出金融市場觀察社群貼文（LinkedIn、Facebook、Threads 三版本），可在「沉思散文＋價值反思」與「專業財經分析」兩種 register 間切換；另有四種長文：新聞導讀、週報、單一公司法說會報告、追蹤日誌。可先抓財經新聞 RSS／社群熱門市場話題供挑選（Level 2）。使用者要你分析最新或最熱門的財經新聞、多角度拆解一則市場事件、出一期週報或某公司法說會報告時也用這個 skill，即使沒有說「貼文」。不用於非金融題材的貼文（那是 ai-post-studio）、個人投資組合或買賣建議、純資料查詢。當使用者想寫金融/市場/投資觀察貼文、想出一期新聞導讀、發想市場主題、或輸入 /finance-post 時觸發。
 ---
 
 # Finance Post Studio
@@ -46,11 +46,13 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ## 流程
 
+下面所有指令的 `scripts/…` 都相對於這個 skill 的根目錄（`SKILL.md` 所在的資料夾）；skill 裝在哪裡、是不是 symlink 都一樣，先 `cd` 到那裡再跑。
+
 ### Level 2 — 找市場話題（使用者沒有指定主題時）
 
 1. 跑趨勢抓取腳本（預設走可靠的財經新聞 RSS）：
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py
+   python3 scripts/fetch_trends.py
    # 過濾關鍵字：--query "Fed"／"inflation"／"NVDA"
    # 改抓社群討論（best-effort）：--source reddit
    # HN 財經討論：--source hn --query "stock market"
@@ -62,9 +64,12 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
      **層級與引文用 code 定案（MUST，勿靠自覺）**：要寫進貼文的每個具體數字，先跑一次證據擷取，
      由網域登錄表推導層級、並強制引文真的出現在抓回的內容裡：
      ```bash
-     python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py <URL> \
+     python3 scripts/fetch_evidence.py <URL> \
        --field share_anthropic=40 --quote "share_anthropic=40% of enterprise LLM API spend"
      ```
+     抓 SEC 需要使用者自己設好環境變數 `FPS_CONTACT_EMAIL`（SEC 要求 User-Agent 帶聯絡方式）；
+     沒設會回 403。那是身分問題，不要替使用者填信箱，請他設定後再抓。
+
      同一個數字有兩個來源時，用 `compare_evidence.py a.json b.json` 判定，**不要自己比**：
      它會先擋掉抓取失敗與脈絡不同（不同地區／語言／登入狀態的值不可相比），
      `CONFIRMED` 才算交叉驗證通過，`MISMATCH`／`NEEDS_REVIEW` 一律轉人工，不自行選邊。
@@ -79,7 +84,8 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
      `status` 不是 `OK`（EGRESS_BLOCKED／HTTP_FORBIDDEN／LOGIN_REDIRECT／CHALLENGE_PAGE／TOO_SHORT）
      一律視為**擷取失敗，不是資料變更**——該數字當作沒查到，改定性描述或請使用者提供，
      **不得因為抓不到就退回用搜尋摘要寫死數字**。
-3. 若回傳空清單（無網路/feed 失效/限流）：告知使用者，改請他直接給主題、改 `--source hn`、或手動參考 `trend-sources.md`；**不要假裝抓到資料，也不要自己編造行情數字**。
+   - 使用者把選題交給你時（「最新的」「聲量最大的」「你挑」），自己選一則直接往下寫，不要停下來反問；在輸出裡列出落選的候選與選它的理由，讓使用者一眼能改題。
+3. 若回傳空清單（無網路/feed 失效/限流/環境的網路政策擋下來源）：先試 `--source hn`；仍然是空的而手上有網路搜尋工具，就用搜尋選題。搜尋結果與摘要一律是第三層，只當選題索引：用來決定寫哪一則、去哪裡找第一手原文，裡面的數字不進正文。兩條路都不通才請使用者直接給主題。不論走哪條，在自我檢查寫明選題沒有經過 `fetch_trends.py` 與原因；**不要假裝抓到資料，也不要自己編造行情數字**。
 
 ### Level 1 — 撰寫貼文（核心）
 
@@ -116,42 +122,20 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    - 收尾：A 用自問句＋縮小願望（「只是」「但總不好」）；B 用開放觀察點。不下喊單或 CTA。
 5. **全形標點正規化（MUST，code 強制，不靠自覺）**：三版草稿寫好後，**務必把每一版實際過一次** `scripts/normalize_punctuation.py`，用程式把鄰接中文的半形標點轉全形（`5.6`、`1,000`、`12:30`、URL、股票代號自動保留）。做法：把草稿寫進暫存檔再跑，**呈現給使用者的是腳本輸出、不是自己手打的版本**。
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/normalize_punctuation.py /tmp/draft.txt
+   python3 scripts/normalize_punctuation.py /tmp/draft.txt
    # 或驗殘留：... normalize_punctuation.py --check /tmp/draft.txt
    ```
    > 全形標點是確定性轉換，LLM 手打不穩定；這一步把它收斂成程式規則，等同主專案「硬規則用 code 強制」的原則。
-6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，過 `scripts/validate_post.py --bundle`。**FATAL（emoji／箭頭／標點殘留／三平台缺版本／LinkedIn 可發佈長度超過 3,000 字元）必修才能交付**；WARN（喊單保證字眼／缺免責／半形引號／條列行／導讀選讀節缺來源層級／**素材拆解欄位缺列**（`TEARDOWN_INCOMPLETE`）／**寫了具體數字卻無出處標註**／**已經在綁定卻還有數字沒綁**（`NUM_UNBOUND`））。**數字偵測中英文都認**：`$4.2 billion`／`59.5 percent`／`15 percentage points`／`1.2 million units` 與中文單位同等對待（裸數字仍刻意不算——年份、月份、則數會誤報）。**漢字數字也認**（`八成`／`兩兆`／`四百二十億美元`／`百分之三點七五`）——⚠️ 這條以前是個正字法大小的後門：同一組數字寫成漢字就完全隱形。`點` 刻意不收（「中性一點」「差異只在兩點」誤報壓倒性地多），位數字不能單獨構成數量與 INFO（買賣指令類關鍵字／hashtag 超量／Threads 超長，需人判語意）逐項檢視。驗證檔放三版內文即可；「自我檢查：✅ …」行與「素材拆解」區塊的條列行皆為 meta，驗證器已自動遮蔽，混入也不會誤判 FATAL/BULLET/HYPE——**中英文標題都認**（`素材拆解`／`Source teardown`、`自我檢查：`／`Self-check:`；英文拆解的綁定宣告列寫 `Number bindings:` 也解析得到）。**喊單與買賣指令類中英文都驗**（英文清單與「量到會誤報所以不收」的退場詞記在 `scripts/validate_post.py` 的 `_HYPE_EN`／`_EN_REJECTED`）。
+6. **輸出守門（MUST，code 驗證優先於自覺）**：三版正規化後合成一個暫存檔，依序過三道關卡。各代碼的意思、數字偵測認哪些寫法、已知漏抓，都在 `references/output-gates.md`；報出 WARN／INFO 或要寫帶綁定的數字時去讀，不要憑印象解讀代碼。
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py --bundle /tmp/three_versions.txt
+   python3 scripts/validate_post.py --bundle /tmp/three_versions.txt        # 語法層
+   python3 scripts/fetch_evidence.py --check-post /tmp/three_versions.txt   # 紀錄層，有綁定就跑（MUST）
+   python3 scripts/publish_copy.py <正本.md> --section 中文                  # 要貼出去的那一份（MUST，不要手剝）
    ```
-
-   **有綁定就一定要跑紀錄層查核（MUST）**——`validate_post.py` 只驗語法（哪個數字綁了哪個 id、
-   有沒有數字沒綁），紀錄在不在、`status` 是不是 `OK`、那個數字有沒有真的出現在抓回來的內容裡、
-   層級夠不夠寫死，全部在這一支：
-   ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/fetch_evidence.py --check-post /tmp/three_versions.txt
-   ```
-
-   **要貼出去的那一份用 `publish_copy.py` 產，不要手剝**（MUST）：正本帶著行內的
-   `[evidence:<id>#欄位]` 與素材拆解／自我檢查，三者都不能貼上公開平台。
-
-   ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/publish_copy.py <正本.md> --list
-   python3 ~/.claude/skills/finance-post-studio/scripts/publish_copy.py <正本.md> --section 中文
-   ```
-
-   它先驗正本（`cross_check_post` 有 FATAL 就拒絕產出——**可貼上的副本只能從驗過的正本
-   產生**）、再驗剝完的那一份（`analyze` 有 FATAL 就拒絕），中間**除了移除標記之外一個字
-   都不動**：不 reflow、不折行、不換標點。⚠️ **預設只印到 stdout**，`--out` 才寫檔，而且
-   產出的檔案不要進版控——衍生檔與正本分家之後兩者看起來一樣。⚠️ 第 1 關的覆蓋範圍等於
-   `_QUANT` 認得的數字寫法（`N 百萬美元` 曾經漏掉、已於 2026-09-25 補上，見
-   `docs/QUALITY_GATES_AUDIT.md` §0.11）。
-   FATAL（`NO_EVIDENCE` 紀錄不存在／`EVIDENCE_NOT_OK` 擷取失敗／`FIELD_NOT_IN_EVIDENCE` 綁到紀錄沒有的
-   欄位／`VALUE_NOT_IN_EVIDENCE` 數字不在該欄位的引文裡／`TIER_NOT_FIRST` 第二三層卻寫成本文事實）必修。另有 WARN `TIER_CLAIM_UNBACKED`：**拆解提到第一／二層而這篇沒有該層級、已綁定的紀錄**——⚠️ 這條是 WARN 不是 FATAL，因為「已明講那一層抓不到、沒有快照」是**正確**的寫法，與心存僥倖在文字上分不開，所以交人分。
-   ⚠️ **一個已知漏抓**：帶萬／億／兆的數字對不上時只是 WARN 不是 FATAL（單位換算是合法的 FP 來源），
-   而中文財經寫法裡多數大數字落在這個分支——那是刻意的漏抓，不是「查過了沒事」。⚠️ **它只能證明「某個抓回來的快照裡有一句含這個
-   數字」**——不能證明數字為真、脈絡對、因果成立；找一個複述該數字的第三層頁面照樣產生 `status=OK`
-   的紀錄，所以**層級那一關才是重點，存在性不是**。
+   - `validate_post.py`：FATAL（emoji／箭頭／標點殘留／三平台缺版本／LinkedIn 超過 3,000 字元）修完才能交付；WARN 與 INFO 逐項看過，該改就改，判斷不必改的在自我檢查裡說明。驗證檔放三版內文即可，素材拆解與自我檢查行會被自動遮蔽。
+   - `--check-post`：驗的是紀錄在不在、`status` 是不是 `OK`、數字有沒有出現在引文裡、層級夠不夠寫死。它只能證明「某個快照裡有這個數字」，所以層級那一關才是重點。
+   - `publish_copy.py`：正本帶著 `[evidence:…]`、素材拆解與自我檢查，三者都不能貼上公開平台；這支先驗正本再剝標記，其餘一個字不動。預設只印到 stdout，產出的檔案不進版控。
+   - 證據工具跑不起來時（環境擋下抓取，或工具本身被拒絕執行）：照實告訴使用者，正文不寫任何具體數字。自己讀過第一手原文也一樣，沒有紀錄就沒有綁定，讀過只夠支撐定性描述；在自我檢查寫明 `--check-post` 未跑與原因。
 7. 跑下方自我檢查，附在輸出末尾。
 
 ### 導讀模式（使用者要求「導讀」時，取代三平台輸出）
@@ -160,7 +144,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 1. 選題用 preset 抓多關鍵字 OR 過濾：
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
+   python3 scripts/fetch_trends.py --preset taiwan-supply-chain --top 12
    ```
    preset 定義在 `scripts/sources.json` 的 `query_presets`，新讀者群/新主題直接加一組即可。
 2. 選 2~3 則**互相成脈絡**的事件，逐則讀原文查證（fetch 清單只是索引），
@@ -172,7 +156,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
    自帶類比時（「下一個台積電」「像 2008」）另依 `format-longform-common.md` §類比校準寫出該類比隱含的等價命題與失效指標。
 4. 標點正規化照常；輸出守門改跑**單檔**（不加 `--bundle`）：
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/validate_post.py /tmp/digest.txt
+   python3 scripts/validate_post.py /tmp/digest.txt
    ```
    > 單檔模式會額外檢查來源層級：導讀本文（本期選讀節）未逐則標「第一/二/三層」會 WARN `NO_TIER`。
    > 檢查前素材拆解區塊已遮蔽，故驗證的是本文而非拆解裡的層級標記——別靠拆解充數。
@@ -185,7 +169,7 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 1. 每則入選事件 MUST 先產出**事件判讀 JSON**（欄位定義見 `scripts/validate_intel.py` 檔頭；
    enum 事實來源為 `scripts/taiwan_supply_chain.json`），過 code 守門後才成文：
    ```bash
-   python3 ~/.claude/skills/finance-post-studio/scripts/validate_intel.py /tmp/items.json --archive
+   python3 scripts/validate_intel.py /tmp/items.json --archive
    ```
    FATAL（缺欄/enum 錯/層級錯/`event_date` 格式錯）必修；WARN 人判兩件：TICKER_HINT
    ——**投資/協作視角只寫鏈段、不出個股**是產品紅線；FUTURE_DATE——日期晚於今天。
@@ -251,33 +235,11 @@ description: 用使用者本人的語氣產出金融市場觀察社群貼文（L
 
 ### 規則執行層級（哪幾條有 code 撐、哪幾條只靠自覺）
 
-> 為什麼要有這張表：本 SKILL 的 MUST 只留給兩種規則——有程式檢查的，與產品紅線；其餘規則用平述句寫，
-> 份量靠理由不靠大寫。但**有程式檢查不等於擋得住**：有的只擋綁定路徑、有的只是 WARN。
-> 不標出來，`validate_post.py` 綠燈就會被誤讀成「這篇可以發了」。
-> 完整盤點見 `docs/QUALITY_GATES_AUDIT.md`。
+完整的層級表在 `references/output-gates.md` §規則執行層級。動筆時記得三件事：
 
-| 層級 | 意思 | 本 skill 的實體 |
-|------|------|----------------|
-| **T5 blocking** | 真正擋下交付 | 全形標點正規化（步驟 5，程式改寫）、輸出守門 FATAL（步驟 6，`exit 1`）、三平台齊全、事件判讀 JSON 欄位（`validate_intel.py`） |
-| **T5 local** | 擋下 **commit**，但**只在本機且可繞過** | `data/intel_log.jsonl` 新增行的證據守門（`pre_commit_gate.py --install`）——裝成 `.git/hooks/pre-commit`，**不在 CI**，`git commit --no-verify` 即繞過。只涵蓋週報封存，**不涵蓋貼文** |
-| **T3 advisory** | 偵測到會提示，但不擋 | 缺免責、喊單字眼、條列主體、導讀選讀節缺層級、**寫了數字卻無出處**（`NUM_NO_SOURCE`） |
-| **T5 blocking（僅綁定路徑）** | 擋下交付，但**只涵蓋已綁定的那些數字** | `fetch_evidence.py --check-post`（`exit 1`）：紀錄不存在／`status` 不是 OK／數字不在引文裡／第二三層被寫成本文事實。層級由網域登錄表推導、引文必須真的出現在抓回的內容裡，**兩者都不是自報的** |
-| **T3 advisory（有沒有綁）** | 偵測到會提示，但不擋 | `NUM_UNBOUND`（WARN）：**只在這篇已經有綁定時才報**。一篇完全不綁的貼文退回 `NUM_NO_SOURCE`，也就是下面那一列的老問題 |
-| **T4 CI（會紅、擋不住合併）** | CI 每次跑，紅了看得見，但不阻止合併（`QUALITY_GATES_AUDIT.md` §0.6） | **層級漂移**（`fetch_evidence.py --check-tier-drift`）：已存紀錄的 `source_tier` 凍結在抓取當下而登錄表會變，每一筆漂移都要在 `data/tier_drift_ack.json` 登記且登記值要對得上現況。**不改寫任何舊紀錄**——凍結是刻意的 provenance，要抓的是「沒有人知道舊紀錄還在用舊層級」 |
-| **T4 CI（棘輪）** | 同上，且只准降不准升 | **來源准入抽樣**（`source_health.py --check`）：第一層網域「從來沒探過」的數量上限為 0。登錄一個新的第一層網域而沒探過它會紅。⚠️ **探不到不算破棘輪**（那是已知事實），沒探過才算；⚠️ 量的是抓不抓得到，**不是那個層級給對了** |
-| **T1 有工具、需人主動跑** | 有確定性程式可查，但**沒有任何閘門強制它被執行** | **一個數字都沒綁時的層級查核**（`fetch_evidence.py` 抓取與 `compare_evidence.py` 雙來源判定）——沒有任何東西強迫先去抓；不綁、不跑，就退回 T0 |
-| **T0 prompt-only** | 只能靠自覺，**零 code 偵測** | 載入順序、register 選擇、敘事拆解是否真的做過、逐則讀原文查證、前提敘事是否放進〈風險與反方〉、原則庫四條檢查點、自我檢查清單的內容 |
-
-**這張表最重要的一列是「僅綁定路徑」那個限定詞。** `[evidence:<id>]` 綁定讓「這個數字背後
-那筆紀錄」變成可解析的鍵：紀錄不在、抓取失敗、數字不在引文裡、層級不夠寫死，四種都擋得下來，
-而層級是推導的、引文是核過的，**都不是自報值**。但升級只發生在**綁了的那些數字**上：
-- 一個數字都沒綁的貼文，路徑與從前一模一樣——`NUM_NO_SOURCE` 只驗「有數字就要有出處字眼」，
-  而「根據財報」四個字可以是編的。所以**不可以宣稱「數字追到第一層」整體升到 T5**。
-- `NUM_UNBOUND` 只在已有綁定時才報，且維持 WARN：`data/evidence/` 起步時是空的，一上線就 FATAL
-  會讓每一篇都紅，而全紅的閘門會被繞過（同 `pre_commit_gate.py` 只驗新增行的理由）。
-- `--check-post` 本身仍要有人跑。貼文不進版控所以沒有 pre-commit，CI 也看不到——
-  **工具存在 ≠ 工具被跑**，這一句沒有因為綁定而失效。
-
+- 真正擋得下交付的只有標點正規化、`validate_post.py` 的 FATAL、三平台齊全、事件判讀 JSON 欄位，以及**已綁定**數字的 `--check-post`。
+- 一個數字都沒綁的貼文不在任何閘門裡：`NUM_NO_SOURCE` 只看有沒有出處字眼，而「根據財報」四個字可以是編的。所以驗證器綠燈不等於「數字追到第一層」。
+- 載入順序、register 選擇、拆解有沒有真的做、原文有沒有真的讀，全部沒有程式在看，只能靠自己。
 
 ---
 

@@ -194,13 +194,18 @@ class RepoStateTests(unittest.TestCase):
     """真 repo 的閘門：第一層網域不可以有「從來沒探過」的。"""
 
     def test_registered_tier1_domains_have_all_been_probed(self):
-        if os.environ.get("FPS_CONTACT_EMAIL"):
+        # 信箱已不寫死在程式碼裡（見 fetch_evidence.py 的 CONTACT_EMAIL）。既有的探測是在
+        # 「帶信箱」的身分下做的，所以只有 FPS_CONTACT_EMAIL 設成當時那個信箱時，現行
+        # context_key 才對得上那一批。對不上就一筆可比的紀錄都沒有，只能跳過。
+        health = load_health()
+        if not any(line.get("context_key") == _CTX for line in health):
             self.skipTest(
-                "FPS_CONTACT_EMAIL 已設定，User-Agent 因此與已探測的那一批不同，"
-                "context_key 不同即無可比對的探測紀錄。**這是「沒驗到」不是「通過」**："
-                "要在這個身分下驗，請自己跑一次 --probe --label"
+                "健檢檔裡沒有任何一筆是在現行 User-Agent 身分下探的"
+                "（FPS_CONTACT_EMAIL 未設定，或與探測當時不同），context_key 不同即無可比對的"
+                "探測紀錄。**這是「沒驗到」不是「通過」**：要驗就把 FPS_CONTACT_EMAIL 設成"
+                "探測當時的信箱，或在這個身分下自己跑一次 --probe --label"
             )
-        problems = check(states(load_tier_registry(), load_health(), _CTX))
+        problems = check(states(load_tier_registry(), health, _CTX))
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_health_file_is_committed(self):
