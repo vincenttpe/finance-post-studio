@@ -1,0 +1,46 @@
+{
+  "source": "nvts-xfab-20261214",
+  "retrieved_at": "2026-12-22T09:12:35+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/1821769/000110465926137088/tm2631838d1_ex99-1.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/1821769/000110465926137088/tm2631838d1_ex99-1.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "d0b102ef2aa202bc0d4dd993a399d2c400d14d5c34152efa5391e39724a628b8",
+  "byte_len": 26647,
+  "status": "OK",
+  "fields": {
+    "coinvest": "100 million",
+    "sic_capacity": "14,000 wafer starts per month",
+    "by_2030": "2030"
+  },
+  "evidence": [
+    {
+      "field": "coinvest",
+      "quote": "Navitas plans to co-invest up to $100 million",
+      "scope": "text"
+    },
+    {
+      "field": "sic_capacity",
+      "quote": "total SiC capacity to 14,000 wafer starts per month",
+      "scope": "text"
+    },
+    {
+      "field": "by_2030",
+      "quote": "significantly increase manufacturing capacity by 2030",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "03f19f0da48f2726e1fff55d010f62a1b990043ba59a3e3a5ba1a3137cf07585",
+  "snapshot_path": "data/snapshots/d0b102ef2aa202bc0d4dd993a399d2c400d14d5c34152efa5391e39724a628b8.raw"
+}

@@ -1,0 +1,70 @@
+{
+  "source": "mu-fq1fy27",
+  "retrieved_at": "2026-12-22T09:12:54+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/0000723125/000072312526000042/a2027q1ex991-pressrelease.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000042/a2027q1ex991-pressrelease.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "745d1bf53c811a4573cf0bd361c09f26c553b871d8052da6fae78139c3c04625",
+  "byte_len": 273786,
+  "status": "OK",
+  "fields": {
+    "rev_fq1": "63.61 billion vs 54.23 billion prior quarter and 13.64 billion year ago",
+    "capex_fq1": "11.73 billion",
+    "fcf_fq1": "36.52 billion",
+    "guide_fq2": "68.0 billion",
+    "gm_guide_fq2": "87%",
+    "buyback_increase": "36.00 billion",
+    "cash": "119.15 billion"
+  },
+  "evidence": [
+    {
+      "field": "rev_fq1",
+      "quote": "Revenue of $63.61 billion versus $54.23 billion for the prior quarter and $13.64 billion for the same period last year",
+      "scope": "text"
+    },
+    {
+      "field": "capex_fq1",
+      "quote": "were $11.73 billion and adjusted free cash flow",
+      "scope": "text"
+    },
+    {
+      "field": "fcf_fq1",
+      "quote": "was $36.52 billion",
+      "scope": "text"
+    },
+    {
+      "field": "guide_fq2",
+      "quote": "Outlook Revenue $68.0 billion",
+      "scope": "text"
+    },
+    {
+      "field": "gm_guide_fq2",
+      "quote": "Approximately 87%",
+      "scope": "text"
+    },
+    {
+      "field": "buyback_increase",
+      "quote": "authorized a $36.00 billion increase in the amount authorized under its stock repurchase program",
+      "scope": "text"
+    },
+    {
+      "field": "cash",
+      "quote": "restricted cash of $119.15 billion",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "bea1371d1c19a71c48fcc1cf5df1cc6429a9fc1fba21a3c00fd49bb7fff7fca4",
+  "snapshot_path": "data/snapshots/745d1bf53c811a4573cf0bd361c09f26c553b871d8052da6fae78139c3c04625.raw"
+}
