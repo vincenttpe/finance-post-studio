@@ -1,0 +1,70 @@
+{
+  "source": "wolf-mu-8k-20261216",
+  "retrieved_at": "2026-12-22T09:12:55+00:00",
+  "url": "https://www.sec.gov/Archives/edgar/data/895419/000119312526500457/d77365d8k.htm",
+  "final_url": "https://www.sec.gov/Archives/edgar/data/895419/000119312526500457/d77365d8k.htm",
+  "http_status": 200,
+  "source_tier": 1,
+  "tier_reason": "網域 sec.gov 登錄為第 1 層",
+  "network_profile": {
+    "profile_id": "default",
+    "region": "",
+    "locale": "",
+    "user_agent": "finance-post-studio/1.0 (personal content research tool; bohaoting@gmail.com)",
+    "authenticated": false
+  },
+  "context_key": "d6dc4fe5ff98188b",
+  "content_type": "text/html",
+  "content_sha256": "2761ee9b070562eae5bdec654f95100f9e13a2649d658fed376811933cfaaa9a",
+  "byte_len": 52956,
+  "status": "OK",
+  "fields": {
+    "equity": "200.0 million",
+    "nre_prepay": "125 million",
+    "rent_prepay": "275 million",
+    "cleanroom": "40,000 square feet",
+    "redemption": "723.7 million",
+    "premium": "20%",
+    "jda_term": "five years"
+  },
+  "evidence": [
+    {
+      "field": "equity",
+      "quote": "expected to be approximately $200.0&#160;million",
+      "scope": "text"
+    },
+    {
+      "field": "nre_prepay",
+      "quote": "in a total amount of $125&#160;million",
+      "scope": "text"
+    },
+    {
+      "field": "rent_prepay",
+      "quote": "of $275&#160;million in total",
+      "scope": "text"
+    },
+    {
+      "field": "cleanroom",
+      "quote": "approximately 40,000 square feet of currently available excess cleanroom space",
+      "scope": "text"
+    },
+    {
+      "field": "redemption",
+      "quote": "aggregate redemption price of approximately $723.7",
+      "scope": "text"
+    },
+    {
+      "field": "premium",
+      "quote": "plus a 20% premium",
+      "scope": "text"
+    },
+    {
+      "field": "jda_term",
+      "quote": "The JDA has an initial term of five years",
+      "scope": "text"
+    }
+  ],
+  "compare_key": [],
+  "fields_sha256": "33442c73e8ef528d4ec08f9aa58ea6c8ee7e6e2c947bc167408f2397ce4af18d",
+  "snapshot_path": "data/snapshots/2761ee9b070562eae5bdec654f95100f9e13a2649d658fed376811933cfaaa9a.raw"
+}
